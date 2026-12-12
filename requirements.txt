@@ -1,0 +1,5 @@
+streamlit>=1.37
+supabase>=2.4
+bcrypt>=4.1
+pandas>=2.0
+openpyxl>=3.1
