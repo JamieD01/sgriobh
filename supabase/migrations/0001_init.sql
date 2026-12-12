@@ -7,6 +7,7 @@
 
 create schema if not exists sgriobh;
 set search_path to sgriobh, public;
+-- Run supabase/setup_db.py (it creates the sgriobh_app user first).
 
 create type lesson_stage as enum
   ('setup', 'choosing', 'writing', 'locked', 'proofreading', 'correcting', 'ended');
@@ -193,8 +194,10 @@ create index on highlights (review_id);
 create index on integrity_events (piece_id);
 create index on input_log (piece_id);
 
--- Row-level security on everywhere, with no policies: only the server-side
--- service key (which bypasses RLS) can read or write. The anon key gets nothing.
+-- Access: the app connects as its own database user, "sgriobh_app" (created
+-- with a password by the setup script, never in this file). That user can
+-- only see this schema. Row-level security is on, with a policy for
+-- sgriobh_app only, so Supabase's public anon/authenticated keys get nothing.
 do $$
 declare t text;
 begin
@@ -202,21 +205,20 @@ begin
     'lessons','prompts','pieces','input_log','integrity_events','reviews',
     'highlights','scores','annotations','custom_words','baseline_points']
   loop
-    execute format('alter table %I enable row level security', t);
+    execute format('alter table sgriobh.%I enable row level security', t);
+    execute format('create policy app_all on sgriobh.%I for all to sgriobh_app using (true) with check (true)', t);
   end loop;
 end $$;
 
--- The server-side service key needs access to the new schema.
-grant usage on schema sgriobh to service_role;
-grant all on all tables in schema sgriobh to service_role;
-grant all on all sequences in schema sgriobh to service_role;
-grant all on all functions in schema sgriobh to service_role;
-alter default privileges in schema sgriobh grant all on tables to service_role;
-alter default privileges in schema sgriobh grant all on sequences to service_role;
+revoke all on schema sgriobh from public;
+grant usage on schema sgriobh to sgriobh_app;
+grant select, insert, update, delete on all tables in schema sgriobh to sgriobh_app;
+grant usage, select on all sequences in schema sgriobh to sgriobh_app;
+alter role sgriobh_app set search_path = sgriobh;
 
 -- 90-day purge of integrity logs (section 10). Called by the app on teacher login.
 create or replace function sgriobh.purge_old_integrity_events() returns void
 language sql as $$
   delete from sgriobh.integrity_events where started_at < now() - interval '90 days';
 $$;
-grant execute on function sgriobh.purge_old_integrity_events() to service_role;
+grant execute on function sgriobh.purge_old_integrity_events() to sgriobh_app;

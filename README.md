@@ -4,13 +4,58 @@ Writing and anonymous peer-proofreading app for an S2 Gàidhlig (GME) class.
 Full brief: `docs/BUILD-HANDOFF.md`. Mock-ups: `docs/Sgriobh-mockups.pdf`.
 
 - Pupils: the app URL. Teacher: `<app URL>/tidsear`.
-- Database: the nat5-reading Supabase project (London), in its own `sgriobh` schema.
-  Run `supabase/migrations/0001_init.sql`, then (for testing) `supabase/seed_test_class.sql`,
-  and add `sgriobh` to Project Settings → Data API → Exposed schemas.
-- Secrets: copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`.
-- Spelling dictionary: `dictionaries/` is hunspell-gd 3.3 (Am Faclair Beag), GPL-3; see README_gd_GB.txt.
+- Database: the nat5-reading Supabase project (London, eu-west-2), in its own `sgriobh` schema.
+  The app logs in as its own database user, `sgriobh_app`, which can only see that schema
+  (checked: it can read none of nat5-reading's tables).
+- Secrets (`.streamlit/secrets.toml`, never committed): `DATABASE_URL`, `TEACHER_PASSWORD`.
+  On Streamlit Cloud, paste the same two lines into the app's Settings → Secrets.
 
-## Progress
-- [x] M0 skeleton (local); schema written
-- [ ] M0 deploy + tables created in Supabase
-- [ ] M1 login … M8 (see the brief, section 14)
+## Status (13 Dec 2026)
+
+All milestones M0–M8 are built and were run end to end on a local test server against
+the real London database, with the TEST class (code `TEST01`).
+
+Tested and working:
+- First login (class code → name → PIN set twice), device remembered after reload; teacher remembered too
+- Choose screen (prompts, own title, continue a story), waiting dots
+- Write: Gaelic spell check (all six words from brief section 7 give the right first suggestion),
+  accent buttons, autosave every 2 s, word count, paste blocked + logged, burst flag, typing replay
+- Server timer: auto-lock at 0:00, +2/+5 extra time, pause shifts every end time, Ruairidh (+5) locks last
+- Teacher moves on early: confirm dialog names who isn't done; drafts lock; circle built
+- Absent pupil left out of the circle; 2 writers swap; 1 writer → no circle, teacher warned
+- Proofread: tap a word or drag (snaps to whole words), tag chips, "Na lorg thu" list, send
+- Correct: fix or "Chan eil e ceàrr", widen to whole sentence, progress ring, submit only when all done
+- Finish screen stats; teacher table + scoring, piece viewer, alerts with replay pop-up, tag Pareto
+- Run charts (median over paper baseline: 33.3 %, aim 83 %, PDSA note), WAVE 5 CSV, .xlsx exports
+- Live view grid, zoom, extra time, pause dims pupil screens
+
+Not yet checked (needs real hardware): fullscreen on a school Chromebook (the test browser
+refuses fullscreen), trackpad drag-highlighting, school network access to `*.streamlit.app`.
+
+## Differences from the brief (and why)
+
+- **Database access:** direct Postgres (psycopg) as a restricted user instead of `supabase-py` with the
+  service key, so Sgrìobh can share the nat5-reading project without being able to touch its data.
+- **Editor:** plain JavaScript component (no React build step) and a `<textarea>` with an underline
+  layer instead of `contenteditable`: more reliable caret, paste blocking and offsets.
+- **Spell suggestions:** plain hunspell, re-ordered so accent-only / lenition-only fixes come first
+  (that is what makes `mathair → màthair` first). No "sounds like" layer.
+- **Highlights** store `start_pos` / `end_pos` (`end` is a reserved word), plus `edit_start`/`edit_end`
+  for sentence-wide fixes.
+- **Practice text before proofreading:** the setting exists but the step is not built (open question 5).
+- **Median** of the brief's six points is 33.3 % (16.7 and 50 → 33.3), not 33.5 %.
+
+## Going live
+
+1. Streamlit Cloud → Create app → repo `JamieD01/sgriobh`, branch `main`, file `streamlit_app.py`,
+   Advanced settings → Python 3.12, paste the secrets.
+2. Settings tab → Clas ùr: real class name, a class code, the pupils' first names.
+3. Optional: delete the TEST class rows when finished testing.
+
+## For developers
+
+- Re-run setup / new migrations: `ADMIN_DB_URL=<session pooler URL with postgres password> python supabase/setup_db.py --secrets .streamlit/secrets.toml`
+  (rotates the `sgriobh_app` password and writes `DATABASE_URL`; update Streamlit Cloud secrets after).
+- Dummy pupils for testing: `python tests/sim.py choose|write|proofread|correct|status|reset`.
+- Spelling dictionary: `sgriobh_app/editor/frontend/dict/` is hunspell-gd 3.3 (Am Faclair Beag), GPL-3;
+  nspell (MIT) bundled as `nspell.bundle.js`.

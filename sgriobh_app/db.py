@@ -1,50 +1,72 @@
-"""Database access. Only this module talks to Supabase.
+"""Database access. Only this module opens connections.
 
-The service key lives in Streamlit secrets and is used server-side only:
-it never reaches the pupil's browser.
+The app connects to Postgres as the restricted "sgriobh_app" user
+(DATABASE_URL in Streamlit secrets). It runs on the server only: no database
+key ever reaches the pupil's browser.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 import streamlit as st
-
-SCHEMA = "sgriobh"
-REQUIRED_SECRETS =("SUPABASE_URL", "SUPABASE_SERVICE_KEY")
 
 
 def secrets_ready() -> bool:
     try:
-        return all(st.secrets.get(k) for k in REQUIRED_SECRETS)
+        return bool(st.secrets.get("DATABASE_URL"))
     except Exception:  # no secrets.toml at all
         return False
 
 
 @st.cache_resource(show_spinner=False)
-def client():
-    """Shared Supabase client, or None if secrets are not set yet."""
-    if not secrets_ready():
-        return None
-    from supabase import ClientOptions, create_client
+def pool():
+    from psycopg.rows import dict_row
+    from psycopg.types.string import TextLoader
+    from psycopg_pool import ConnectionPool
 
-    # All Sgrìobh tables live in their own "sgriobh" schema (shared project).
-    return create_client(
-        st.secrets["SUPABASE_URL"],
-        st.secrets["SUPABASE_SERVICE_KEY"],
-        options=ClientOptions(schema=SCHEMA),
+    def configure(conn):
+        # UUIDs come back as plain strings (they are used as widget keys and in JSON).
+        conn.adapters.register_loader("uuid", TextLoader)
+
+    return ConnectionPool(
+        st.secrets["DATABASE_URL"],
+        min_size=1,
+        max_size=6,
+        kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
+        configure=configure,
+        check=ConnectionPool.check_connection,
+        open=True,
     )
 
 
+def q(sql: str, params: Any = None) -> list[dict]:
+    """Run SQL and return all rows (empty list for statements without rows)."""
+    with pool().connection() as conn:
+        cur = conn.execute(sql, params)
+        return cur.fetchall() if cur.description else []
+
+
+def one(sql: str, params: Any = None) -> Optional[dict]:
+    rows = q(sql, params)
+    return rows[0] if rows else None
+
+
+def tx(statements: list[tuple[str, Any]]) -> None:
+    """Run several statements in one transaction."""
+    with pool().connection() as conn:
+        with conn.transaction():
+            for sql, params in statements:
+                conn.execute(sql, params)
+
+
 def health() -> tuple[bool, str]:
-    """(ok, message) for the M0 'tables exist' check."""
-    c = client()
-    if c is None:
-        return False, "Chan eil iuchraichean Supabase ann fhathast (no Supabase keys yet)."
+    if not secrets_ready():
+        return False, "Chan eil DATABASE_URL anns na secrets fhathast."
     try:
-        res = c.table("classes").select("id", count="exact").limit(1).execute()
-        return True, f"Ceangailte. classes: {res.count or 0} row(s)."
-    except Exception as e:  # tables missing or bad key
-        return False, f"Supabase error: {e}"
+        n = one("select count(*) as n from classes")["n"]
+        return True, f"Ceangailte ri Supabase (Lunnainn). Clasaichean: {n}."
+    except Exception as e:
+        return False, f"Mearachd stòr-dàta: {e}"
 
 
 def teacher_password() -> Optional[str]:

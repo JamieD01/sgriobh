@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="gd">
+<head>
+  <meta charset="utf-8" />
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    // Load the editor's code with an hourly stamp so an update reaches every
+    // Chromebook within the hour, while the big dictionary stays cached.
+    (function () {
+      var v = Math.floor(Date.now() / 3600000);
+      document.write('<link rel="stylesheet" href="editor.css?v=' + v + '">');
+      ['protocol', 'watch', 'write', 'proofread', 'correct', 'misc', 'main'].forEach(function (n) {
+        document.write('<script src="' + n + '.js?v=' + v + '"><\/script>');
+      });
+    })();
+  </script>
+</body>
+</html>
