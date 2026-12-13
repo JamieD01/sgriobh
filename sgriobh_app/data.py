@@ -107,33 +107,50 @@ def run_chart(df: pd.DataFrame, settings: dict, aim_pct: float, notes: pd.DataFr
     med, b0, b1 = median_info(df, settings) if show_median else (None, None, None)
     sig = signals(df, med)
     df["signal"] = ["Comharra" if i in sig else "" for i in range(len(df))]
-    x = alt.X("date:T", title=None, axis=alt.Axis(format="%d/%m", labelAngle=0))
-    y = alt.Y("pct:Q", title="% a’ coileanadh", scale=alt.Scale(domain=[0, 100]))
+    ink, grid = "#1f2a32", "#eef1f3"
+    df["is_base"] = df["source"] != "app" if "source" in df else False
+    df["pct_lab"] = df["pct"].map(lambda v: f"{v:.0f}%")
+    sigcol = df["signal"] == "Comharra"
+    df["fill"] = ["#E08A1E" if sg else ink if b else "#fff" for sg, b in zip(sigcol, df["is_base"])]
+    df["stroke"] = ["#E08A1E" if sg else ink for sg in sigcol]
+    x = alt.X("date:T", title=None, axis=alt.Axis(format="%-d/%-m", labelAngle=0, grid=False, domain=False, ticks=False,
+                                                    labelColor="#5b6870", labelFontSize=12))
+    y = alt.Y("pct:Q", title=None, scale=alt.Scale(domain=[0, 100]),
+              axis=alt.Axis(values=[0, 25, 50, 75, 100], labelExpr="datum.value + '%'", gridColor=grid, domain=False,
+                            ticks=False, labelColor="#5b6870", labelFontSize=12))
     base = alt.Chart(df)
     layers = [
-        base.mark_line(color="#0F4C4A", strokeWidth=2).encode(x=x, y=y),
-        base.mark_circle(size=90).encode(
+        alt.Chart(pd.DataFrame({"y": [aim_pct]})).mark_rule(color="#1A9E9A", strokeDash=[2, 4], strokeWidth=2).encode(y="y:Q"),
+        alt.Chart(pd.DataFrame({"y": [aim_pct], "t": [f"Amas {aim_pct:.0f}%"]})).mark_text(
+            align="right", dy=-9, fontSize=12, fontWeight=600, color="#1A6E6A").encode(y="y:Q", x=alt.value("width"), text="t:N"),
+        base.mark_line(color=ink, strokeWidth=2).encode(x=x, y=y),
+        base.mark_point(size=110, filled=True, opacity=1).encode(
             x=x, y=y,
-            color=alt.condition(alt.datum.signal == "Comharra", alt.value("#E08A1E"), alt.value("#0F4C4A")),
+            # Filled = paper baseline; hollow = from the app; orange = a signal.
+            fill=alt.Fill("fill:N", scale=None), stroke=alt.Stroke("stroke:N", scale=None),
+            strokeWidth=alt.value(2),
             tooltip=[alt.Tooltip("date:T", format="%d/%m/%Y", title="Ceann-latha"), alt.Tooltip("label:N", title="Àireamh"),
                      alt.Tooltip("pct:Q", format=".0f", title="%")]),
-        base.mark_text(dy=-12, fontSize=11, color="#4b5a59").encode(x=x, y=y, text="label:N"),
-        alt.Chart(pd.DataFrame({"y": [aim_pct]})).mark_rule(color="#2E9E5B", strokeWidth=2).encode(y="y:Q"),
     ]
+    last = df.tail(1)
+    layers.append(alt.Chart(last).mark_text(dy=-16, fontSize=13, fontWeight=700, color=ink).encode(x=x, y=y, text="pct_lab:N"))
     if med is not None:
         d0, dl = df["date"].min(), df["date"].max()
         layers.append(alt.Chart(pd.DataFrame({"x": [b0], "x2": [b1], "y": [med]}))
-                      .mark_rule(color="#7B5CD6", strokeDash=[6, 4], strokeWidth=2).encode(x="x:T", x2="x2:T", y="y:Q"))
+                      .mark_rule(color="#7d878d", strokeDash=[6, 4], strokeWidth=2).encode(x="x:T", x2="x2:T", y="y:Q"))
+        layers.append(alt.Chart(pd.DataFrame({"x": [b0], "y": [med], "t": [f"Meadhan {med:.1f}%"]}))
+                      .mark_text(align="left", dy=-9, fontSize=12, color="#5b6870").encode(x="x:T", y="y:Q", text="t:N"))
         if dl > b1:
             layers.append(alt.Chart(pd.DataFrame({"x": [b1], "x2": [dl], "y": [med]}))
-                          .mark_rule(color="#7B5CD6", strokeDash=[2, 4], strokeWidth=2).encode(x="x:T", x2="x2:T", y="y:Q"))
+                          .mark_rule(color="#7d878d", strokeDash=[2, 4], strokeWidth=2).encode(x="x:T", x2="x2:T", y="y:Q"))
     if notes is not None and not notes.empty:
         n = notes.copy()
         n["date"] = pd.to_datetime(n["date"])
-        layers.append(alt.Chart(n).mark_rule(color="#bbb", strokeDash=[2, 2]).encode(x="date:T"))
-        layers.append(alt.Chart(n).mark_text(angle=270, align="left", dx=4, dy=-4, fontSize=11, color="#4b5a59")
-                      .encode(x="date:T", y=alt.value(110), text="text:N"))
-    chart = alt.layer(*layers).properties(height=320, title=title)
+        layers.append(alt.Chart(n).mark_rule(color="#E08A1E", strokeWidth=2).encode(x="date:T"))
+        layers.append(alt.Chart(n).mark_text(align="left", dx=6, fontSize=12, fontWeight=600, color="#A9661A")
+                      .encode(x="date:T", y=alt.value(10), text="text:N"))
+    chart = (alt.layer(*layers).properties(height=320, title=alt.TitleParams(title, anchor="start", fontSize=17, color=ink, font="Fredoka"))
+             .configure_view(stroke=None).configure(font="Nunito"))
     return chart, med
 
 

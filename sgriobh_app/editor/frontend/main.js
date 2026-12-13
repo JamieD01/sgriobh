@@ -1,7 +1,7 @@
 /* Routes each Streamlit render to the right mode. */
 (() => {
   const root = document.getElementById('root');
-  const modes = { write: Write, proofread: Proofread, correct: Correct, device: Device, watch: WatchOnly, replay: Replay };
+  const modes = { login: Login, choose: Choose, write: Write, proofread: Proofread, correct: Correct, device: Device, watch: WatchOnly, replay: Replay };
   window.addEventListener('message', (e) => {
     if (!e.data || e.data.type !== 'streamlit:render') return;
     const args = e.data.args || {};

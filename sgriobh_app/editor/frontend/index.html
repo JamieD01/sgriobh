@@ -10,8 +10,9 @@
     // Chromebook within the hour, while the big dictionary stays cached.
     (function () {
       var v = Math.floor(Date.now() / 3600000);
+      document.write('<link rel="stylesheet" href="pupil.css?v=' + v + '">');
       document.write('<link rel="stylesheet" href="editor.css?v=' + v + '">');
-      ['protocol', 'watch', 'write', 'proofread', 'correct', 'misc', 'main'].forEach(function (n) {
+      ['protocol', 'watch', 'login', 'choose', 'write', 'proofread', 'correct', 'misc', 'main'].forEach(function (n) {
         document.write('<script src="' + n + '.js?v=' + v + '"><\/script>');
       });
     })();

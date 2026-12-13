@@ -4,7 +4,7 @@ const Proofread = (() => {
   let text = '';
   let hl = []; // {start, end, quote, tag_id, suggestion}
   let tokens = []; // {s, e, word}
-  let textEl, listEl, pop, sendBtn, noneBtn, msgEl;
+  let textEl, listEl, pop, sendBtn, noneBtn, msgEl, countEl;
   let mounted = false;
   let submitted = false;
 
@@ -49,7 +49,7 @@ const Proofread = (() => {
       const n = hl.indexOf(h) + 1;
       const t = tagOf(h.tag_id);
       html += SG.esc(text.slice(i, h.start));
-      html += `<mark class="hl ${t ? '' : 'untagged'}" data-n="${n - 1}" style="${t ? `background:${t.colour}33;border-bottom:3px solid ${t.colour}` : ''}">${SG.esc(text.slice(h.start, h.end))}<sup>${n}</sup></mark>`;
+      html += `<mark class="hl ${t ? '' : 'untagged'}" data-n="${n - 1}" style="${t ? `background:${t.colour}2e;border-bottom:3px solid ${t.colour}` : ''}">${SG.esc(text.slice(h.start, h.end))}</mark>`;
       i = h.end;
     });
     html += SG.esc(text.slice(i));
@@ -59,12 +59,15 @@ const Proofread = (() => {
     listEl.innerHTML = '';
     hl.forEach((h, k) => {
       const t = tagOf(h.tag_id);
-      listEl.append(SG.el('li', { onclick: () => openPop(k, textEl.querySelector(`mark[data-n="${k}"]`)) },
-        SG.el('span', { class: 'num' }, k + 1),
-        SG.el('span', { class: 'tagchip', style: t ? `background:${t.colour}` : '' }, t ? t.label : 'Tagh riaghailt'),
-        SG.el('span', { class: 'quote' }, '“' + h.quote + '”')));
+      const short = h.quote.length > 28 ? '…' + h.quote.slice(-26) : h.quote;
+      const open = () => openPop(k, textEl.querySelector(`mark[data-n="${k}"]`));
+      listEl.append(t
+        ? SG.el('li', { onclick: open }, SG.el('div', { class: 'ft' }, SG.el('i', { style: `background:${t.colour}` }), t.label),
+            SG.el('div', { class: 'fq' }, '“' + h.quote + '”'))
+        : SG.el('li', { class: 'pending', onclick: open }, '“' + short + '”: tagh riaghailt'));
     });
-    noneBtn.style.display = hl.length ? 'none' : '';
+    countEl.textContent = `${hl.length} air an lorg`;
+    noneBtn.style.display = hl.length || submitted ? 'none' : '';
     sendBtn.disabled = !hl.length || submitted;
   }
 
@@ -108,11 +111,11 @@ const Proofread = (() => {
           oninput: (e) => { h.suggestion = e.target.value || null; } })
       : null;
     pop = SG.el('div', { class: 'pop tagpop', style: `left:${Math.max(0, rect.left - host.left)}px;top:${rect.bottom - host.top + 8}px` },
-      SG.el('div', { class: 'pop-q' }, 'Dè an riaghailt?'),
+      SG.el('div', { class: 'pop-q' }, 'Dè an riaghailt a tha seo a’ briseadh?'),
       SG.el('div', { class: 'tagrow' },
         ...(A.tags || []).map((t) => SG.el('button', {
           class: 'tagbtn' + (h.tag_id === t.id ? ' on' : ''),
-          style: `--c:${t.colour}`,
+          style: `--c:${t.colour};background:${h.tag_id === t.id ? t.colour : t.colour + '26'}`,
           onclick: () => { h.tag_id = t.id; closePop(); changed(); },
         }, t.label))),
       fix,
@@ -148,16 +151,23 @@ const Proofread = (() => {
       textEl = SG.el('div', { class: 'ptext' });
       listEl = SG.el('ol', { class: 'found' });
       msgEl = SG.el('div', { class: 'msg' });
-      sendBtn = SG.el('button', { class: 'yellow big', onclick: () => submit(false) }, 'Deiseil! Cuir air ais e');
-      noneBtn = SG.el('button', { class: 'plain', onclick: () => submit(true) }, 'Cha do lorg mi mearachd');
-      root.append(SG.el('div', { class: 'proof' },
-        SG.el('div', { class: 'main' },
-          SG.el('div', { class: 'who' }, 'Sgrìobhadh le ', SG.el('b', {}, args.writer_anon || '…')),
-          SG.el('div', { class: 'page pwrap' }, args.title ? SG.el('h3', {}, args.title) : null, textEl),
-          SG.el('p', { class: 'hint' }, 'Slaod thairis air mearachd, no brùth air facal. An uairsin tagh an riaghailt.')),
-        SG.el('aside', { class: 'side' },
-          SG.el('div', { class: 'card' }, SG.el('h4', {}, 'Na lorg thu'), listEl),
-          msgEl, sendBtn, noneBtn)));
+      sendBtn = SG.el('button', { class: 'sg-btn y wide', onclick: () => submit(false) }, 'Deiseil! Cuir air ais e');
+      noneBtn = SG.el('button', { class: 'sg-btn o wide', onclick: () => submit(true) }, 'Cha do lorg mi mearachd');
+      countEl = SG.el('span', {}, '0 air an lorg');
+      root.append(
+        SG.top(args.hdr, SG.el('span', { class: 'sg-pill' }, SG.el('span', { class: 'mag' }, '⌕'), countEl)),
+        SG.el('div', { class: 'proof' },
+          SG.el('div', { class: 'page pwrap' },
+            SG.el('div', { class: 'phead' }, SG.avatar(args.writer_avatar, 40),
+              SG.el('div', {}, SG.el('b', {}, 'Sgrìobhadh ' + (args.writer_anon || '…')),
+                SG.el('small', {}, 'Slaod thairis air mearachd, an uair sin tagh an riaghailt.'))),
+            args.title ? SG.el('h3', { class: 'ptitle' }, args.title) : null,
+            textEl),
+          SG.el('aside', { class: 'pside' },
+            SG.el('h3', { class: 'sg-h side-h' }, 'Na lorg thu'),
+            listEl,
+            SG.el('div', { class: 'grow' }),
+            msgEl, noneBtn, sendBtn)));
       Watch.mount(root);
       textEl.addEventListener('mouseup', onMouseUp);
       document.addEventListener('mousedown', (e) => { if (pop && !pop.contains(e.target)) closePop(); });

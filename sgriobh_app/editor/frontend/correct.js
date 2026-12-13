@@ -5,6 +5,7 @@ const Correct = (() => {
   let hl = []; // from Python, sorted by start
   let resp = {}; // id -> {response, edit_start, edit_end, replacement, absorbed_by}
   let textEl, listEl, ringFg, ringTxt, submitBtn, msgEl;
+  let current = null; // id of the open item
   let editing = null; // {id, s, e}
   let mounted = false;
   let submitted = false;
@@ -41,9 +42,9 @@ const Correct = (() => {
         const n = hl.indexOf(h) + 1;
         const t = tagOf(h.tag_id);
         const r = resp[h.id];
-        const cls = r ? 'hl ok' : 'hl';
-        const style = r ? '' : `background:${t.colour}33;border-bottom:3px solid ${t.colour}`;
-        return { s: h.start, e: h.end, html: `<mark class="${cls}" style="${style}">${SG.esc(text.slice(h.start, h.end))}<sup>${n}</sup></mark>` };
+        const cls = (r ? 'hl ok' : 'hl') + (h.id === current ? ' cur' : '');
+        const style = r ? '' : `background:${t.colour}2e;border-bottom:3px solid ${t.colour}`;
+        return { s: h.start, e: h.end, html: `<mark class="${cls}" style="${style}">${SG.esc(text.slice(h.start, h.end))}</mark>` };
       }),
     ].sort((a, b) => a.s - b.s);
     let html = '';
@@ -52,31 +53,39 @@ const Correct = (() => {
     textEl.innerHTML = html + SG.esc(text.slice(i));
 
     listEl.innerHTML = '';
+    if (!current || resp[current]) { const nx = hl.find((h) => !resp[h.id]); current = nx ? nx.id : null; }
+    if (editing) current = editing.id;
     hl.forEach((h, k) => {
       const t = tagOf(h.tag_id);
       const r = resp[h.id];
-      const li = SG.el('li', { class: r ? 'done' : '' },
-        SG.el('div', { class: 'row' },
-          SG.el('span', { class: 'num' }, r ? '✓' : k + 1),
-          SG.el('span', { class: 'tagchip', style: `background:${t.colour}` }, t.label),
-          SG.el('span', { class: 'quote' }, '“' + h.quote + '”')),
-        A.fix_box_on && h.suggestion ? SG.el('div', { class: 'sugg-note' }, 'Moladh: ', h.suggestion) : null);
-      if (editing && editing.id === h.id) li.append(editor(h));
-      else if (!submitted) {
-        li.append(SG.el('div', { class: 'acts' },
-          r
-            ? SG.el('button', { class: 'plain', onclick: () => undo(h) }, r.absorbed_by ? 'Air a cheartachadh le seantans' : 'Atharraich')
-            : [SG.el('button', { class: 'yellow', onclick: () => startEdit(h) }, 'Ceartaich'),
-               SG.el('button', { class: 'plain', onclick: () => { resp[h.id] = { response: 'not_wrong' }; emit('responses'); render(); } }, 'Chan eil e ceàrr')]));
+      const short = h.quote.length > 22 ? '…' + h.quote.slice(-20) : h.quote;
+      if (h.id === current && !submitted) {
+        const li = SG.el('li', { class: 'cur' },
+          SG.el('div', { class: 'row' }, SG.el('b', {}, k + 1), SG.el('span', { class: 'tagchip', style: `--c:${t.colour}` }, t.label)),
+          SG.el('div', { class: 'cq' }, '“' + h.quote + '”'),
+          A.fix_box_on && h.suggestion ? SG.el('div', { class: 'sugg-note' }, 'Moladh: ', h.suggestion) : null);
+        if (editing && editing.id === h.id) li.append(editor(h));
+        else li.append(SG.el('div', { class: 'acts' },
+          SG.el('button', { class: 'sg-btn y', onclick: () => startEdit(h) }, 'Ceartaich'),
+          SG.el('button', { class: 'sg-btn w', onclick: () => { resp[h.id] = { response: 'not_wrong' }; current = null; emit('responses'); render(); } }, 'Chan eil e ceàrr')));
+        listEl.append(li);
+      } else {
+        const label = r
+          ? `${k + 1} · ${t.label}` + (r.response === 'not_wrong' ? ': chan eil e ceàrr' : `: “${short}”`)
+          : `${t.label} · “${short}”`;
+        listEl.append(SG.el('li', { class: r ? 'done' : 'todo', onclick: () => { if (submitted) return; if (r) undo(h); current = h.id; editing = null; render(); } },
+          SG.el('span', { class: 'cnum' }, r ? '✓' : k + 1), SG.el('span', {}, label)));
       }
-      listEl.append(li);
     });
 
     const n = hl.filter(done).length;
     const C = 2 * Math.PI * 20;
     ringFg.setAttribute('stroke-dasharray', `${hl.length ? (C * n) / hl.length : C} ${C}`);
-    ringTxt.textContent = `${n} de ${hl.length} deiseil`;
-    submitBtn.disabled = submitted || n < hl.length;
+    ringTxt.textContent = n === 0 ? 'Tòisich!' : n === hl.length ? 'Deiseil!' : n * 2 >= hl.length ? 'Leth-shlighe!' : `${n} de ${hl.length}`;
+    const left = hl.length - n;
+    submitBtn.disabled = submitted || left > 0;
+    submitBtn.textContent = submitted ? 'Air a chur a-steach ✓' : left > 0 ? `Cuir a-steach · ${left} eile ri dhèanamh` : 'Cuir a-steach';
+    submitBtn.className = 'sg-btn wide ' + (left > 0 || submitted ? 'dim' : 'y');
   }
 
   function editor(h) {
@@ -88,9 +97,9 @@ const Correct = (() => {
     return SG.el('div', { class: 'editbox' },
       inp,
       SG.el('div', { class: 'acts' },
-        SG.el('button', { class: 'yellow', onclick: () => saveEdit(h, inp.value) }, 'Sàbhail'),
-        wide ? null : SG.el('button', { class: 'plain', onclick: () => { const [s, e] = sentenceBounds(h.start, h.end); editing = { id: h.id, s, e }; render(); } }, 'Seantans slàn'),
-        SG.el('button', { class: 'plain', onclick: () => { editing = null; render(); } }, 'Sguir dheth')));
+        SG.el('button', { class: 'sg-btn y', onclick: () => saveEdit(h, inp.value) }, 'Sàbhail'),
+        wide ? null : SG.el('button', { class: 'sg-btn w', onclick: () => { const [s, e] = sentenceBounds(h.start, h.end); editing = { id: h.id, s, e }; render(); } }, 'Seantans slàn'),
+        SG.el('button', { class: 'sg-btn w', onclick: () => { editing = null; render(); } }, 'Sguir dheth')));
   }
 
   function startEdit(h) {
@@ -142,31 +151,38 @@ const Correct = (() => {
       svg.setAttribute('class', 'ring small');
       const bg = document.createElementNS(svgNS, 'circle');
       ringFg = document.createElementNS(svgNS, 'circle');
-      for (const c of [bg, ringFg]) { c.setAttribute('cx', 25); c.setAttribute('cy', 25); c.setAttribute('r', 20); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', 6); }
-      bg.setAttribute('stroke', '#d9e9e7');
-      ringFg.setAttribute('stroke', '#2E9E5B');
+      for (const c of [bg, ringFg]) { c.setAttribute('cx', 25); c.setAttribute('cy', 25); c.setAttribute('r', 20); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', 6.5); }
+      bg.setAttribute('stroke', '#3a4a53');
+      ringFg.setAttribute('stroke', '#83dbc7');
+      ringFg.setAttribute('stroke-linecap', 'round');
       ringFg.setAttribute('transform', 'rotate(-90 25 25)');
       svg.append(bg, ringFg);
-      ringTxt = SG.el('span', { class: 'ringtxt' });
+      ringTxt = SG.el('b', { class: 'ringtxt' });
 
       textEl = SG.el('div', { class: 'ptext' });
-      listEl = SG.el('ol', { class: 'fixlist' });
       msgEl = SG.el('div', { class: 'msg' });
-      submitBtn = SG.el('button', { class: 'yellow big', onclick: () => {
+      submitBtn = SG.el('button', { class: 'sg-btn wide dim', onclick: () => {
+        if (submitted || hl.some((h) => !resp[h.id])) return;
         submitted = true;
         emit('submit');
         Watch.exitFs(); // the final submit releases fullscreen
         render();
       } }, 'Cuir a-steach');
 
-      root.append(SG.el('div', { class: 'proof' },
-        SG.el('div', { class: 'main' },
-          SG.el('div', { class: 'who' }, 'Chaidh do sgrìobhadh a sgrùdadh le ', SG.el('b', {}, args.reviewer_anon || '…')),
-          SG.el('div', { class: 'page pwrap' }, args.title ? SG.el('h3', {}, args.title) : null, textEl)),
-        SG.el('aside', { class: 'side' },
-          SG.el('div', { class: 'progress' }, svg, ringTxt),
-          SG.el('div', { class: 'card' }, SG.el('h4', {}, 'Ceartaich gach fear'), listEl),
-          msgEl, submitBtn)));
+      root.append(
+        SG.top(args.hdr, SG.el('span', { class: 'sg-pill ringpill' }, svg, ringTxt)),
+        SG.el('div', { class: 'proof' },
+          SG.el('div', { class: 'page pwrap' },
+            SG.el('div', { class: 'phead' }, SG.avatar(args.reviewer_avatar, 40),
+              SG.el('div', {}, SG.el('b', {}, `Lorg ${args.reviewer_anon || '…'} ${hl.length} ${hl.length === 1 ? 'rud' : hl.length === 2 ? 'rud' : 'rudan'}`),
+                SG.el('small', {}, 'Is tusa an t-ùghdar: ceartaich e no can nach eil e ceàrr.'))),
+            args.title ? SG.el('h3', { class: 'ptitle' }, args.title) : null,
+            textEl),
+          SG.el('aside', { class: 'pside' },
+            SG.el('ol', { class: 'fixlist' }),
+            SG.el('div', { class: 'grow' }),
+            msgEl, submitBtn)));
+      listEl = root.querySelector('.fixlist');
       Watch.mount(root);
       render();
       SG.autoHeight();

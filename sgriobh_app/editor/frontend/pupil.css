@@ -1,0 +1,45 @@
+/* Shared pupil look (mock-ups): navy page, white cards, yellow press-buttons,
+   Fredoka headings, Nunito text. Used inside the editor frame and injected
+   into the Streamlit page by style.py, so both halves match. */
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap');
+
+:root {
+  --navy: #152630; --panel: #22333c; --panel2: #2a3b44; --line: #3a4a53;
+  --ink: #1f2a32; --muted: #67747c; --soft: #c9d3da;
+  --yellow: #f7d55e; --yellow-dark: #e3b93a; --mint: #83dbc7; --teal: #2b6e6a;
+  --head: 'Fredoka', 'Arial Rounded MT Bold', 'Nunito', system-ui, sans-serif;
+  --body: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.sg-h { font-family: var(--head); font-weight: 700; color: #fff; margin: 0; line-height: 1.1; letter-spacing: .2px; }
+.sg-h .y { color: var(--yellow); }
+.sg-sub { color: var(--soft); font-family: var(--body); font-size: 17px; margin: 8px 0 0; }
+
+/* Top bar: avatar + secret name | step pills | right slot */
+.sg-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 6px 0 18px; font-family: var(--body); }
+.sg-top.edge { grid-template-columns: 1fr auto; }
+.sg-me { display: flex; align-items: center; gap: 12px; color: #fff; }
+.sg-me small { display: block; color: var(--soft); font-size: 13px; }
+.sg-me b { font-family: var(--head); font-size: 19px; font-weight: 600; }
+.sg-logo { font-family: var(--head); font-weight: 700; font-size: 28px; color: #fff; }
+.sg-logo i { color: var(--yellow); font-style: normal; }
+.sg-steps { display: inline-flex; background: var(--panel); border-radius: 999px; padding: 5px; gap: 2px; }
+.sg-step { color: #8d9aa2; font-weight: 700; font-size: 15px; padding: 7px 16px; border-radius: 999px; white-space: nowrap; }
+.sg-step.done { color: var(--mint); }
+.sg-step.on { background: var(--yellow); color: var(--ink); }
+.sg-right { justify-self: end; color: var(--soft); font-size: 16px; display: flex; align-items: center; gap: 10px; }
+.sg-pill { background: var(--panel); border-radius: 999px; padding: 8px 18px; color: #fff; font-weight: 800; display: inline-flex; gap: 8px; align-items: center; }
+
+.sg-av { display: inline-block; border-radius: 999px; overflow: hidden; flex: none; line-height: 0; }
+.sg-av svg { width: 100%; height: 100%; display: block; }
+
+/* Cards and buttons */
+.sg-card { background: #fff; border-radius: 22px; color: var(--ink); font-family: var(--body); }
+.sg-panel { background: var(--panel); border-radius: 18px; color: #fff; font-family: var(--body); }
+.sg-btn { font-family: var(--body); font-weight: 800; font-size: 17px; border-radius: 14px; border: 0; cursor: pointer; padding: 12px 22px; }
+.sg-btn.y { background: var(--yellow); color: var(--ink); box-shadow: 0 4px 0 var(--yellow-dark); }
+.sg-btn.y:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--yellow-dark); }
+.sg-btn.w { background: #fff; color: var(--ink); border: 2px solid #d7dadc; box-shadow: 0 3px 0 #d7dadc; }
+.sg-btn.o { background: transparent; color: #fff; border: 2px solid #d7dadc; }
+.sg-btn.dim, .sg-btn:disabled { background: var(--panel2); color: #8d9aa2; box-shadow: none; cursor: not-allowed; }
+.sg-chip { background: var(--panel2); color: #e8eef1; border-radius: 10px; padding: 6px 12px; font-size: 15px; font-weight: 600; display: inline-block; }

@@ -1,10 +1,9 @@
-"""Pupil app: dark teal shell, white writing page, yellow press-buttons.
+"""Pupil app, as in the mock-ups: navy page, white cards, yellow press-buttons.
 Screens: Clàraich a-steach → Tagh → Sgrìobh → Fuirich → Sgrùd → Ceartaich → Deiseil."""
 from __future__ import annotations
 
 from datetime import timezone
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -12,6 +11,7 @@ from sgriobh_app import auth, style
 from sgriobh_app import lesson as L
 from sgriobh_app.db import one, q, secrets_ready
 from sgriobh_app.editor import editor
+from sgriobh_app.style import esc
 
 ss = st.session_state
 style.pupil_shell()
@@ -33,6 +33,8 @@ def fresh(v, key: str) -> bool:
     return True
 
 
+# Small things that rarely change: cached so each 3-second refresh stays quick
+# (the app runs in the USA, the database is in London).
 @st.cache_data(ttl=20, show_spinner=False)
 def class_settings(class_id: str) -> dict:
     return L.settings(one("select settings from classes where id = %s", (class_id,)))
@@ -50,108 +52,71 @@ def prompt_text(prompt_id: str) -> str | None:
     return r["text"] if r else None
 
 
-def page(html: str) -> None:
-    st.markdown(f'<div class="sg-page">{html}</div>', unsafe_allow_html=True)
+@st.cache_data(ttl=600, show_spinner=False)
+def lesson_number(class_id: str, lesson_id: str) -> int:
+    r = one("""select count(*) as n from lessons where class_id = %s
+               and date <= (select date from lessons where id = %s)""", (class_id, lesson_id))
+    return r["n"] if r else 0
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def anon_of(piece_id: str) -> str | None:
+    r = one("select anon_name from pieces where id = %s", (piece_id,))
+    return r["anon_name"] if r else None
 
 
 # ---------- device memory ----------
 dev = editor("device", key="device", set_token=ss.get("new_token"), clear=ss.get("clear_token", False))
 if dev is None:
-    page("<p>A’ luchdadh…</p>")
     st.stop()
 token = ss.get("new_token") or (None if ss.get("clear_token") else dev.get("token"))
 pupil = auth.pupil_from_token(token)
 
 
 # ---------- 1. Clàraich a-steach ----------
-def keypad(key: str) -> str | None:
-    """On-screen keypad with PIN dots. Returns the 4 digits once complete."""
-    pin = ss.get(key, "")
-    dots = "".join('<span class="dot on"></span>' if i < len(pin) else '<span class="dot"></span>' for i in range(4))
-    st.markdown(f'<div class="pin">{dots}</div>', unsafe_allow_html=True)
-    rows = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["⌫", "0", "✓"]]
-    for r in rows:
-        cols = st.columns([1, 1, 1, 1, 1])
-        for c, label in zip(cols[1:4], r):
-            if c.button(label, key=f"{key}_{label}", use_container_width=True):
-                if label == "⌫":
-                    ss[key] = pin[:-1]
-                elif label == "✓":
-                    if len(pin) == 4:
-                        return pin
-                elif len(pin) < 4:
-                    ss[key] = pin + label
-                st.rerun()
-    return None
-
-
 def login() -> None:
-    step = ss.get("login_step", "code")
-    st.markdown('<div class="sg-head"><h1>Sgrìobh</h1></div>', unsafe_allow_html=True)
-    if step == "code":
-        with st.form("code"):
-            st.markdown("### Còd a’ chlas")
-            code = st.text_input("Còd a’ chlas", label_visibility="collapsed", max_chars=12)
-            if st.form_submit_button("Air adhart"):
-                cls = auth.class_by_code(code)
-                if cls:
-                    ss.login_class = cls["id"]
-                    ss.login_step = "name"
-                    st.rerun()
-                st.error("Cha do lorg sinn an còd sin.")
+    cls = one("select * from classes where id = %s", (ss.login_class,)) if ss.get("login_class") else None
+    pupils = []
+    if cls:
+        pupils = [{"id": r["id"], "name": r["first_name"], "needs_set": bool(r["needs"])} for r in q(
+            """select id, first_name, (pin_hash is null or pin_reset_required) as needs from pupils
+               where class_id = %s and active order by first_name""", (cls["id"],))]
+    avs = [style.avatar_svg(n) for n in ("Ròn", "Dòbhran", "Feòrag")]
+    v = editor("login", key="login", step="names" if cls else "code", class_name=cls["class_code"] if cls else None,
+               pupils=pupils, avatars=avs, error=ss.get("login_err"), nonce=ss.get("login_nonce", 0))
+    if not fresh(v, "login"):
         return
-    if step == "name":
-        st.markdown("### Cò thusa?")
-        pupils = auth.class_pupils(ss.login_class)
-        cols = st.columns(3)
-        for i, p in enumerate(pupils):
-            if cols[i % 3].button(p["first_name"], key="n_" + p["id"], use_container_width=True):
-                ss.login_pupil = p["id"]
-                ss.login_step = "pin"
-                ss.pin1 = ""
-                st.rerun()
-        if st.button("← Air ais"):
-            ss.login_step = "code"
-            st.rerun()
-        return
-    p = one("select * from pupils where id = %s", (ss.login_pupil,))
-    setting = p["pin_hash"] is None or p["pin_reset_required"]
-    if setting and ss.get("pin_first"):
-        st.markdown(f"### {p['first_name']}: cuir a-steach am PIN a-rithist")
-        pin = keypad("pin2")
-        if pin:
-            if pin == ss.pin_first:
-                auth.set_pin(p["id"], pin)
-                finish_login(p)
-            else:
-                ss.pin_first = None
-                ss.pin2 = ""
-                ss.pin1 = ""
-                st.error("Cha robh iad an aon rud. Feuch a-rithist.")
-                st.rerun()
-    else:
-        st.markdown(f"### {p['first_name']}: " + ("tagh PIN ùr (4 àireamhan)" if setting else "cuir a-steach do PIN"))
-        pin = keypad("pin1")
-        if pin:
-            if setting:
-                ss.pin_first = pin
-                ss.pin2 = ""
-                st.rerun()
-            elif auth.check_pin(p, pin):
-                finish_login(p)
-            else:
-                ss.pin1 = ""
-                st.error("Chan eil am PIN ceart.")
-    st.caption("Cuimhnichidh an Chromebook seo ort.")
-    if st.button("← Chan e mise a th’ ann"):
-        ss.login_step = "name"
-        st.rerun()
+    kind = v.get("kind")
+    err = None
+    if kind == "code":
+        c = auth.class_by_code(v.get("code", ""))
+        if c:
+            ss.login_class = c["id"]
+        else:
+            err = "Cha do lorg sinn an còd sin."
+    elif kind == "reset":
+        ss.login_class = None
+    elif kind in ("set", "check"):
+        p = one("select * from pupils where id = %s and class_id = %s", (v.get("pupil_id"), ss.get("login_class")))
+        pin = str(v.get("pin", ""))
+        if not p or len(pin) != 4 or not pin.isdigit():
+            err = "Feuch a-rithist."
+        elif kind == "set" and (p["pin_hash"] is None or p["pin_reset_required"]):
+            auth.set_pin(p["id"], pin)
+            return finish_login(p)
+        elif kind == "check" and auth.check_pin(p, pin):
+            return finish_login(p)
+        else:
+            err = "Chan eil am PIN ceart."
+    ss.login_err = err
+    ss.login_nonce = ss.get("login_nonce", 0) + 1
+    st.rerun()
 
 
 def finish_login(p: dict) -> None:
     ss.new_token = auth.new_device(p["id"])
     ss.clear_token = False
-    for k in ("login_step", "pin1", "pin2", "pin_first"):
+    for k in ("login_err", "login_nonce"):
         ss.pop(k, None)
     st.rerun()
 
@@ -159,13 +124,13 @@ def finish_login(p: dict) -> None:
 if not pupil:
     login()
     st.stop()
+ss.login_class = pupil["class_id"]  # "Chan e mise" goes back to this class's names
 
 
 # ---------- shared bits ----------
-def header(stage_idx: int, anon: str | None) -> None:
-    style.step_bar(stage_idx)
-    who = f"{pupil['first_name']}" + (f' · an-diugh: <span class="anon">{style.avatar(anon)} {anon}</span>' if anon else "")
-    st.markdown(f'<div class="sg-who">{who}</div>', unsafe_allow_html=True)
+def hdr(anon: str | None, step: int) -> dict:
+    """Top-bar data for the editor screens (drawn inside the component)."""
+    return {"anon": anon, "avatar": style.avatar_svg(anon), "step": step}
 
 
 def watch_only(piece_id, release=False):
@@ -175,102 +140,123 @@ def watch_only(piece_id, release=False):
         ss[f"ackev_{piece_id}"] = max(ss.get(f"ackev_{piece_id}", 0), L.save_events(piece_id, v.get("events")))
 
 
-def waiting(lesson: dict, piece: dict | None, msg: str) -> None:
+RULE_ICON = (("cromag", ","), ("stad", "."), ("litir", "A"), ("cainnt", "“ ”"), ("seantans", "."))
+
+
+def waiting(lesson: dict, piece: dict | None, step: int, title: tuple[str, str], msg: str) -> None:
+    anon = piece["anon_name"] if piece else None
+    style.top_bar(None, step, edge=True)
     done, total = L.stage_progress(lesson)
-    dots = "".join(f'<span class="dot{" on" if i < done else ""}"></span>' for i in range(total))
-    s = class_settings(lesson["class_id"])
-    rules = s["rule_reminders"]
+    dots = "".join(f'<i class="{"" if i < done else "off"}"></i>' for i in range(total))
+    rules = class_settings(lesson["class_id"])["rule_reminders"]
     rule = rules[(pd.Timestamp.now().minute // 2) % len(rules)] if rules else ""
-    page(f"""<h2>Fuirich mionaid</h2><p>{msg}</p>
-             <div class="dots">{dots}</div><p class="small">{done} de {total} deiseil</p>
-             <div class="rule">{rule}</div>""")
+    icon = next((c for k, c in RULE_ICON if k in rule.lower()), "!")
+    st.markdown(f"""<div class="sg-wait">{style.avatar(anon, 96) if anon else ""}
+      <h1 class="sg-h">{esc(title[0])} <span class="y">{esc(title[1])}</span></h1>
+      <p class="sg-sub">{esc(msg)}</p>
+      <div class="sg-dots">{dots}<span>{done} de {total} deiseil</span></div>
+      {f'<div class="sg-card sg-rule"><div class="ic">{esc(icon)}</div><p><b>Cuimhnich:</b> {esc(rule)}</p></div>' if rule else ''}
+    </div>""", unsafe_allow_html=True)
     if piece and lesson["stage"] in ("writing", "locked", "proofreading", "correcting"):
         watch_only(piece["id"])
 
 
-def class_chart(lesson: dict) -> None:
-    """Totals only, per session, with the aim line. Never another pupil's data."""
+def message(step: int | None, title: tuple[str, str], msg: str) -> None:
+    style.top_bar(None, step, edge=True)
+    st.markdown(f'<div class="sg-msg"><h1 class="sg-h">{esc(title[0])} <span class="y">{esc(title[1])}</span></h1>'
+                f'<p class="sg-sub">{esc(msg)}</p></div>', unsafe_allow_html=True)
+
+
+def class_panel(lesson: dict) -> str:
+    """Whole-class totals per session plus this pupil's own ticks. Never another pupil's data."""
     rows = q(
-        """select l.date, count(*) filter (where length(trim(p.draft_text)) > 0) as present,
+        """select l.id, l.date, count(*) filter (where length(trim(p.draft_text)) > 0) as present,
                   count(*) filter (where s.met = 1) as ach
            from lessons l join pieces p on p.lesson_id = l.id left join scores s on s.piece_id = p.id and s.version = 'draft'
-           where l.class_id = %s group by l.date having count(s.id) > 0 order by l.date""",
+           where l.class_id = %s group by l.id, l.date having count(s.id) > 0 order by l.date""",
         (lesson["class_id"],),
     )
-    if not rows:
-        return
-    df = pd.DataFrame(rows)
-    df["pct"] = df["ach"] / df["present"].where(df["present"] > 0) * 100
-    df["date"] = pd.to_datetime(df["date"])
-    aim = one("select aim_pct from aims where id = %s", (lesson["aim_id"],))["aim_pct"]
-    ch = alt.layer(
-        alt.Chart(df).mark_line(point=True, color="#0F4C4A").encode(
-            x=alt.X("date:T", title=None, axis=alt.Axis(format="%d/%m")), y=alt.Y("pct:Q", title="% a’ chlas", scale=alt.Scale(domain=[0, 100]))),
-        alt.Chart(pd.DataFrame({"y": [float(aim)]})).mark_rule(color="#2E9E5B", strokeWidth=2).encode(y="y:Q"),
-    ).properties(height=200)
-    st.markdown('<div class="sg-page"><h3>An clas air fad</h3></div>', unsafe_allow_html=True)
-    st.altair_chart(ch, use_container_width=True)
-    mine = q(
-        """select l.date, s.met from pieces p join lessons l on l.id = p.lesson_id
-           left join scores s on s.piece_id = p.id and s.version = 'draft'
-           where p.pupil_id = %s order by l.date""",
-        (pupil["id"],),
-    )
-    marks = " ".join(f"<span title='{r['date']:%d/%m}'>{'✓' if r['met'] == 1 else '–'}</span>" for r in mine)
-    page(f"<p><b>Thusa:</b> <span class='mine'>{marks}</span></p>")
+    base = q("select date, present, achieving as ach from baseline_points where class_id = %s order by date", (lesson["class_id"],))
+    pts = [{"date": b["date"], "pct": b["ach"] / b["present"] * 100 if b["present"] else 0, "id": None} for b in base]
+    pts += [{"date": r["date"], "pct": r["ach"] / r["present"] * 100 if r["present"] else 0, "id": r["id"]} for r in rows]
+    pts = sorted(pts, key=lambda p: p["date"])[-8:]
+    if not pts:
+        return ""
+    aim = one("select aim_pct from aims where id = %s", (lesson["aim_id"],))
+    mine = {r["lesson_id"]: r["met"] for r in q(
+        """select p.lesson_id, s.met from pieces p left join scores s on s.piece_id = p.id and s.version = 'draft'
+           where p.pupil_id = %s""", (pupil["id"],))}
+    bars, labels, me = [], [], []
+    for p in pts:
+        now = p["id"] == lesson["id"]
+        lab = "An-diugh" if now else f"{p['date']:%-d/%-m}"
+        bars.append(f'<div><em>{p["pct"]:.0f}%</em><u class="{"now" if now else ""}" style="height:{max(p["pct"], 4) * 1.1:.0f}px"></u></div>')
+        labels.append(f"<span>{lab}</span>")
+        m = mine.get(p["id"]) if p["id"] else None
+        cls = "now" if now and m == 1 else "ok" if m == 1 else ""
+        me.append(f'<div><i class="{cls}">{"✓" if m == 1 else "–"}</i><span>{lab}</span></div>')
+    streak = 0
+    for p in reversed(pts):
+        if p["id"] and mine.get(p["id"]) == 1:
+            streak += 1
+        elif p["id"]:
+            break
+    words = (f"{streak} {'turas' if streak == 1 else 'tursan'} an sreath a-nis. Cùm a’ dol!" if streak else "Cùm a’ dol!")
+    return f"""<div class="sg-panel sg-class"><div class="hd"><h4>An clas air fad</h4>
+      <span class="aim">Amas: {float(aim['aim_pct']) if aim else 83:.0f}%</span></div>
+      <div class="sg-bars">{''.join(bars)}</div><div class="sg-xl">{''.join(labels)}</div>
+      <h4 style="margin-top:18px">Thusa</h4><div class="sg-me-row">{''.join(me)}</div>
+      <p class="streak">{words}</p><p class="note">Chan fhaic duine eile na puingean agad fhèin.</p></div>"""
 
 
 def done_screen(lesson: dict, piece: dict) -> None:
+    style.top_bar(None, 3, edge=True)
     words = len((piece["draft_text"] or "").split())
     found = one("""select count(*) as n from reviews r join highlights h on h.review_id = r.id
                    where r.reviewer_piece_id = %s""", (piece["id"],))["n"]
     fixed = one("""select count(*) as n from reviews r join highlights h on h.review_id = r.id
                    where r.target_piece_id = %s and h.writer_response = 'fixed'""", (piece["id"],))["n"]
-    page(f"""<h1>Math fhèin!</h1>
-      <div class="stats"><div><b>{words}</b><span>facal sgrìobhte</span></div>
-      <div><b>{found}</b><span>mearachdan a lorg thu</span></div>
-      <div><b>{fixed}</b><span>rudan a cheartaich thu</span></div></div>""")
-    if st.button("Fàg an sgrìn shlàn"):
-        ss[f"released_{piece['id']}"] = True
+    left, right = st.columns([1, 1.05], gap="large")
+    with left:
+        st.markdown(f"""<div class="sg-done"><div class="thanks">{style.avatar(piece['anon_name'], 70)}
+            Tapadh leat, {esc(piece['anon_name'])}.</div>
+          <h1 class="sg-h">Math fhèin!<br><span class="y">Tha thu deiseil.</span></h1>
+          <div class="sg-stats"><div class="sg-stat"><b>{words}</b><span>faclan sgrìobhte</span></div>
+            <div class="sg-stat"><b>{found}</b><span>mearachdan a lorg thu</span></div>
+            <div class="sg-stat wide"><b>{fixed}</b><span>rudan a cheartaich thu</span></div></div></div>""",
+                    unsafe_allow_html=True)
+        if st.button("Fàg an sgrìn shlàn", key="leave_fs"):
+            ss[f"released_{piece['id']}"] = True
     watch_only(piece["id"], release=True)
     if lesson["show_pupil_chart"]:
-        class_chart(lesson)
+        with right:
+            st.markdown(class_panel(lesson), unsafe_allow_html=True)
 
 
 # ---------- 2. Tagh ----------
 def choose_screen(lesson: dict, piece: dict | None) -> None:
     if piece and not ss.get("changing"):
-        waiting(lesson, piece, "Tha do roghainn agad. Tòisichidh an tidsear an ùine a dh’aithghearr.")
-        if st.button("Atharraich mo roghainn"):
+        waiting(lesson, piece, 0, ("Sgoinneil!", "Fuirich mionaid."),
+                "Tha do roghainn agad. Tòisichidh an uaireadair nuair a bhrùthas an tidsear am putan.")
+        if st.button("Atharraich mo roghainn", key="change"):
             ss.changing = True
             st.rerun()
         return
     s = class_settings(lesson["class_id"])
-    st.markdown('<div class="sg-page"><h2>Dè a sgrìobhas tu an-diugh?</h2></div>', unsafe_allow_html=True)
-    ps = L.prompts(lesson["id"])
     past = L.past_pieces(pupil["id"], lesson["id"])
-    opts = [f"{p['letter']}: {p['text']}" for p in ps] + ["Mo roghainn fhèin"] + (["Lean air adhart le sgeulachd"] if past else [])
-    with st.container(border=True):
-        pick = st.radio("Tagh", opts, label_visibility="collapsed", key="pick")
-        own = cont = None
-        if pick == "Mo roghainn fhèin":
-            own = st.text_input("Tiotal", placeholder="Sgrìobh an tiotal agad", key="own_title", max_chars=120)
-        elif pick == "Lean air adhart le sgeulachd":
-            labels = {p["id"]: f"{p['title']} ({p['date']:%d/%m})" for p in past}
-            cont = st.selectbox("Cò an sgeulachd?", list(labels), format_func=labels.get, key="cont")
-    musts = " · ".join(s["must_haves"])
-    st.markdown(f'<div class="musts"><b>Feumaidh tu:</b> {musts}</div>', unsafe_allow_html=True)
-    if st.button("Tha mi deiseil", type="primary", use_container_width=True):
-        if pick == "Mo roghainn fhèin" and not (own or "").strip():
-            st.error("Sgrìobh tiotal an toiseach.")
-            return
-        prompt_id = None
-        for p in ps:
-            if pick.startswith(p["letter"] + ":"):
-                prompt_id = p["id"]
-        L.choose(lesson, pupil["id"], prompt_id=prompt_id, own_title=(own or "").strip() or None,
-                 continued_from=cont if pick == "Lean air adhart le sgeulachd" else None)
+    key = f"choose_{lesson['id']}_{ss.get('choose_n', 0)}"
+    v = editor(
+        "choose", key=key, hdr=hdr(None, 0), lesson_label=f"Leasan {lesson_number(lesson['class_id'], lesson['id'])}",
+        prompts=[{"id": p["id"], "letter": p["letter"], "text": p["text"]} for p in L.prompts(lesson["id"])],
+        past=[{"id": p["id"], "label": f"{p['title'] or 'Gun tiotal'} · {p['date']:%-d/%-m}"} for p in past],
+        musts=s["must_haves"],
+        current={"prompt_id": piece["prompt_id"], "own_title": piece["own_title"], "continued_from": piece["continued_from"]} if piece else None,
+    )
+    if fresh(v, key) and v.get("kind") == "choose":
+        L.choose(lesson, pupil["id"], prompt_id=v.get("prompt_id"), own_title=(v.get("own_title") or "").strip() or None,
+                 continued_from=v.get("continued_from"))
         ss.changing = False
+        ss.choose_n = ss.get("choose_n", 0) + 1
         st.rerun()
 
 
@@ -285,16 +271,15 @@ def write_screen(lesson: dict, piece: dict) -> None:
             ss[ek] = {"title": piece["title"] or "", "text": L.story_so_far(piece["continued_from"])}
         earlier = ss[ek]
     end = piece.get("ends") or L.end_time(piece["id"])
-    words = class_words(lesson["class_id"])
     key = f"write_{piece['id']}"
     v = editor(
-        "write", key=key,
+        "write", key=key, hdr=hdr(piece["anon_name"], 0),
         piece_id=piece["id"], text=piece["draft_text"], title=piece["title"] or piece["own_title"] or "",
         saved_at_ms=ms(piece["draft_saved_at"]), end_ms=ms(end), now_ms=ms(piece.get("db_now") or L.now()),
         duration_ms=(lesson["duration_s"] + piece["extra_time_s"]) * 1000,
         paused=lesson["paused"], locked=piece["locked_at"] is not None,
-        spellcheck=lesson["spellcheck_on"], custom_words=words,
-        prompt=prompt or (piece["own_title"] and f"Do roghainn fhèin: {piece['own_title']}"),
+        spellcheck=lesson["spellcheck_on"], custom_words=class_words(lesson["class_id"]),
+        prompt=prompt or piece["own_title"] or (piece["title"] and f"Lean air: {piece['title']}"),
         musthaves=s["must_haves"], chips=s["chips"], earlier=earlier,
         ack_delta=ss.get("ackd_" + piece["id"], 0), ack_event=ss.get(f"ackev_{piece['id']}", 0),
     )
@@ -309,16 +294,19 @@ def write_screen(lesson: dict, piece: dict) -> None:
 def proofread_screen(lesson: dict, piece: dict) -> None:
     rv = L.review_by(piece["id"])
     if not rv:
-        waiting(lesson, piece, "Chan eil sgrìobhadh agad ri sgrùdadh an-diugh.")
+        waiting(lesson, piece, 1, ("Chan eil sgrìobhadh", "agad an-diugh."),
+                "Cha robh sgrìobhadh eile ri fhaighinn dhut an turas seo. Fuirich gus an tòisich Ceartaich.")
         return
     if rv["submitted_at"]:
-        waiting(lesson, piece, "Taing! Chaidh do sgrùdadh a chur air ais.")
+        waiting(lesson, piece, 1, ("Taing!", "Fuirich mionaid."),
+                "Chaidh do sgrùdadh a chur air ais. Tòisichidh an ath cheum nuair a bhrùthas an tidsear am putan.")
         return
     target = one("select * from pieces where id = %s", (rv["target_piece_id"],))
     key = f"proof_{rv['id']}"
     v = editor(
-        "proofread", key=key, piece_id=piece["id"], text=target["draft_text"], title=target["title"],
-        writer_anon=target["anon_name"], tags=L.lesson_tags(lesson), highlights=L.highlights(rv["id"]),
+        "proofread", key=key, hdr=hdr(piece["anon_name"], 1), piece_id=piece["id"], text=target["draft_text"], title=target["title"],
+        writer_anon=target["anon_name"], writer_avatar=style.avatar_svg(target["anon_name"]),
+        tags=L.lesson_tags(lesson), highlights=L.highlights(rv["id"]),
         fix_box_on=lesson["fix_box_on"], ack_event=ss.get(f"ackev_{piece['id']}", 0),
     )
     if fresh(v, key):
@@ -338,21 +326,28 @@ def proofread_screen(lesson: dict, piece: dict) -> None:
 def correct_screen(lesson: dict, piece: dict) -> None:
     rv = L.review_of(piece["id"])
     if not rv:
-        waiting(lesson, piece, "Cha deach do sgrìobhadh a sgrùdadh an-diugh.")
+        waiting(lesson, piece, 2, ("Cha deach do sgrìobhadh", "a sgrùdadh."),
+                "Leugh thairis air an sgrìobhadh agad aon turas eile, agus fuirich gus an crìochnaich an tidsear.")
         return
     hls = L.highlights(rv["id"])
-    reviewer = one("select anon_name from pieces where id = %s", (rv["reviewer_piece_id"],))["anon_name"]
+    reviewer = anon_of(rv["reviewer_piece_id"])
     if not hls:
-        page(f"<h2>Cha do lorg {reviewer} mearachd sam bith.</h2><p>Leugh thairis air an sgrìobhadh agad aon turas eile.</p>")
+        style.top_bar(piece["anon_name"], 2)
+        st.markdown(f"""<div class="sg-wait">{style.avatar(reviewer, 96)}
+          <h1 class="sg-h">Cha do lorg {esc(reviewer)} <span class="y">mearachd sam bith.</span></h1>
+          <p class="sg-sub">Leugh thairis air an sgrìobhadh agad aon turas eile, an uair sin cuir a-steach e.</p></div>""",
+                    unsafe_allow_html=True)
         watch_only(piece["id"])
-        if st.button("Cuir a-steach", type="primary"):
+        c = st.columns([1, 1, 1])[1]
+        if c.button("Cuir a-steach", key="submit_none", use_container_width=True):
             L.finish_correction(piece["id"])
             st.rerun()
         return
     key = f"corr_{rv['id']}"
     v = editor(
-        "correct", key=key, piece_id=piece["id"], text=piece["draft_text"], title=piece["title"],
-        reviewer_anon=reviewer, tags=L.lesson_tags(lesson), highlights=hls, fix_box_on=lesson["fix_box_on"],
+        "correct", key=key, hdr=hdr(piece["anon_name"], 2), piece_id=piece["id"], text=piece["draft_text"], title=piece["title"],
+        reviewer_anon=reviewer, reviewer_avatar=style.avatar_svg(reviewer),
+        tags=L.lesson_tags(lesson), highlights=hls, fix_box_on=lesson["fix_box_on"],
         ack_event=ss.get(f"ackev_{piece['id']}", 0),
     )
     if fresh(v, key):
@@ -364,8 +359,8 @@ def correct_screen(lesson: dict, piece: dict) -> None:
             st.rerun()
 
 
-# ---------- router (polls every 2 s) ----------
-STEP = {"choosing": 0, "writing": 0, "locked": 0, "proofreading": 1, "correcting": 2, "ended": 2}
+# ---------- router (polls every 3 s) ----------
+STEP = {"choosing": 0, "writing": 0, "locked": 0, "proofreading": 1, "correcting": 2, "ended": 3}
 
 
 @st.fragment(run_every=3)
@@ -375,11 +370,9 @@ def main() -> None:
         last = L.latest_lesson(pupil["class_id"])
         piece = L.piece_for(last["id"], pupil["id"]) if last else None
         if piece and piece["locked_at"]:
-            header(2, piece["anon_name"])
             done_screen(last, piece)
         else:
-            header(0, None)
-            page("<h2>Halò!</h2><p>Chan eil leasan sgrìobhaidh a’ dol an-dràsta.</p>")
+            message(None, ("Halò,", f"{pupil['first_name']}!"), "Chan eil leasan sgrìobhaidh a’ dol an-dràsta.")
         return
     piece = L.piece_with_end(lesson["id"], pupil["id"])
     # Lock on time: only when this pupil's own time is up (the teacher's page locks the rest).
@@ -389,28 +382,29 @@ def main() -> None:
             lesson = L.get_lesson(lesson["id"])
             piece = L.piece_with_end(lesson["id"], pupil["id"])
     stage = lesson["stage"]
-    sig = (lesson["id"], stage, bool(piece), piece and piece["locked_at"] is not None, piece and piece["submitted_at"] is not None)
+    sig = (lesson["id"], stage, bool(piece), piece and piece["locked_at"] is not None, piece and piece["submitted_at"] is not None,
+           ss.get("changing"))
     if ss.get("sig") not in (None, sig):
         ss.sig = sig
         st.rerun()  # a new screen: redraw the whole page
     ss.sig = sig
-    header(STEP.get(stage, 0), piece["anon_name"] if piece else None)
 
     if stage == "setup":
-        page("<h2>Fuirich mionaid</h2><p>Tha an tidsear a’ deasachadh an leasain.</p>")
+        message(None, ("Fuirich", "mionaid."), "Tha an tidsear a’ deasachadh an leasain.")
     elif stage == "choosing":
         choose_screen(lesson, piece)
     elif stage in ("writing", "locked"):
         if stage == "writing" and piece is None:
             L.ensure_piece(lesson, pupil["id"])
             piece = L.piece_with_end(lesson["id"], pupil["id"])
-        recently = piece and piece["locked_at"] and (L.now() - piece["locked_at"]).total_seconds() < 8
+        recently = piece and piece["locked_at"] and (piece["db_now"] - piece["locked_at"]).total_seconds() < 8
         if piece and (piece["locked_at"] is None or recently):
             write_screen(lesson, piece)
         else:
-            waiting(lesson, piece, "Tha do sgrìobhadh glaiste is sàbhailte. Fuirich gus an tòisich an sgrùdadh.")
+            waiting(lesson, piece, 1, ("Sgoinneil!", "Fuirich mionaid."),
+                    "Chaidh an sgrìobhadh agad gu cuideigin eile. Tòisichidh an ath cheum nuair a bhrùthas an tidsear am putan.")
     elif piece is None or not (piece["draft_text"] or "").strip():
-        page("<h2>Cha do sgrìobh thu an-diugh</h2><p>Bruidhinn ris an tidsear.</p>")
+        message(STEP.get(stage), ("Cha do sgrìobh thu", "an-diugh."), "Bruidhinn ris an tidsear.")
     elif stage == "proofreading":
         proofread_screen(lesson, piece)
     elif stage == "correcting":
@@ -421,7 +415,7 @@ def main() -> None:
 
 
 main()
-st.markdown("<div style='height:40px'></div>", unsafe_allow_html=True)
+st.markdown("<div style='height:30px'></div>", unsafe_allow_html=True)
 if st.button("Chan e mise a th’ ann", key="logout"):
     ss.new_token = None
     ss.clear_token = True

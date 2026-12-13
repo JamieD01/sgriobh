@@ -98,8 +98,9 @@ const Write = (() => {
     const r = await ask({ type: 'suggest', word: w });
     const rect = span.getBoundingClientRect();
     const host = ta.parentElement.getBoundingClientRect();
-    pop = SG.el('div', { class: 'pop', style: `left:${rect.left - host.left}px;top:${rect.bottom - host.top + 6}px` },
-      ...(r.suggestions.length ? r.suggestions : []).map((s) =>
+    pop = SG.el('div', { class: 'pop spop', style: `left:${Math.max(0, rect.left - host.left - 20)}px;top:${rect.bottom - host.top + 10}px` },
+      SG.el('div', { class: 'pop-q' }, r.suggestions.length ? 'An e seo a bha thu a’ ciallachadh?' : 'Chan eil moladh agam.'),
+      ...(r.suggestions.length ? r.suggestions.slice(0, 4) : []).map((s) =>
         SG.el('button', { class: 'sugg', onmousedown: (e) => { e.preventDefault(); replaceWord(m, s); } }, s)),
       SG.el('button', { class: 'ignore', onmousedown: (e) => { e.preventDefault(); ignored.add(w); hidePop(); paint(); } }, 'Tha e ceart mar-thà')
     );
@@ -154,7 +155,7 @@ const Write = (() => {
     dirty = true;
     savedEl.textContent = 'A’ sàbhaladh…';
     savedEl.classList.remove('ok');
-    countEl.textContent = wordCount(now) + ' facal';
+    countEl.textContent = wordCount(now) + ' faclan';
     backup();
     paint();
     clearTimeout(Write._ct);
@@ -186,8 +187,8 @@ const Write = (() => {
     const frac = left / total;
     const C = 2 * Math.PI * 44;
     ringFg.setAttribute('stroke-dasharray', `${C * frac} ${C}`);
-    const mins = Math.ceil(left / 60000);
-    ringTime.textContent = left > 0 ? `${mins} mion.` : '0';
+    const secs = Math.ceil(left / 1000);
+    ringTime.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     ringLabel.textContent = locked ? 'ùine seachad' : left > 300000 ? 'ùine gu leòr' : left > 60000 ? 'beagan ùine air fhàgail' : 'crìochnaich an seantans';
     if (left <= 0 && !A.paused && !locked) lock(true);
   }
@@ -206,9 +207,9 @@ const Write = (() => {
     titleIn = SG.el('input', { class: 'title', placeholder: 'Tiotal (ma thogras tu)', maxlength: 120, spellcheck: 'false', autocomplete: 'off' });
     ta = SG.el('textarea', { class: 'ed', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'Sgrìobh an seo' });
     mirror = SG.el('div', { class: 'mirror', 'aria-hidden': 'true' });
-    shiftBtn = SG.el('button', { class: 'shift', title: 'Litir mhòr', onmousedown: (e) => { e.preventDefault(); toggleShift(); } }, '⇧');
-    countEl = SG.el('span', { class: 'count' }, '0 facal');
-    savedEl = SG.el('span', { class: 'saved ok' }, 'Air a shàbhaladh ✓');
+    shiftBtn = SG.el('button', { class: 'shift', title: 'Litir mhòr', onmousedown: (e) => { e.preventDefault(); toggleShift(); } }, '⇧ À È');
+    countEl = SG.el('span', { class: 'count' }, '0 faclan');
+    savedEl = SG.el('span', { class: 'saved ok' }, '✓ Air a shàbhaladh');
     lockMsg = SG.el('div', { class: 'lockmsg' }, 'Ùine seachad. Tha do sgrìobhadh glaiste agus air a shàbhaladh.');
 
     const C = 2 * Math.PI * 44;
@@ -218,19 +219,29 @@ const Write = (() => {
     svg.setAttribute('class', 'ring');
     const bg = document.createElementNS(svgNS, 'circle');
     ringFg = document.createElementNS(svgNS, 'circle');
-    for (const c of [bg, ringFg]) { c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', 44); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', 8); }
-    bg.setAttribute('stroke', '#d9e9e7');
-    ringFg.setAttribute('stroke', '#1A9E9A');
+    for (const c of [bg, ringFg]) { c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', 44); c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', 11); }
+    bg.setAttribute('stroke', '#3a4a53');
+    ringFg.setAttribute('stroke', '#83dbc7');
     ringFg.setAttribute('stroke-linecap', 'round');
     ringFg.setAttribute('transform', 'rotate(-90 50 50)');
     ringFg.setAttribute('stroke-dasharray', `${C} ${C}`);
     svg.append(bg, ringFg);
-    ringTime = SG.el('div', { class: 'ring-time' });
-    ringLabel = SG.el('div', { class: 'ring-label' });
+    ringTime = SG.el('b', { class: 'ring-time' });
+    ringLabel = SG.el('small', { class: 'ring-label' });
 
+    const musts = A.musthaves || [];
+    const countMusts = SG.el('span', {}, `0 de ${musts.length}`);
     const checks = SG.el('div', { class: 'checks' },
-      ...(A.musthaves || []).map((m, i) => SG.el('label', {}, SG.el('input', { type: 'checkbox', 'data-i': i }), ' ', m)));
-    const chips = SG.el('div', { class: 'chips' }, ...(A.chips || []).map((c) => SG.el('span', { class: 'chip' }, c)));
+      ...musts.map((m, i) => {
+        const box = SG.el('input', { type: 'checkbox', 'data-i': i });
+        const lab = SG.el('label', {}, box, SG.el('i'), SG.el('span', {}, m));
+        box.addEventListener('change', () => {
+          lab.classList.toggle('on', box.checked);
+          countMusts.textContent = `${checks.querySelectorAll('input:checked').length} de ${musts.length}`;
+        });
+        return lab;
+      }));
+    const chips = SG.el('div', { class: 'chips' }, ...(A.chips || []).map((c) => SG.el('span', { class: 'sg-chip' }, c)));
 
     const earlier = A.earlier
       ? SG.el('details', { class: 'earlier' },
@@ -241,23 +252,26 @@ const Write = (() => {
     pauseOv = SG.el('div', { class: 'pause' }, SG.el('div', { class: 'ov-card' }, 'Stad an tidsear a h-uile duine. Fuirich mionaid.'));
 
     root.append(
+      SG.top(A.hdr, SG.el('div', { class: 'timer' }, svg, SG.el('div', {}, ringTime, ringLabel))),
       SG.el('div', { class: 'write' },
+        SG.el('aside', { class: 'wside' },
+          A.prompt ? SG.el('div', {}, SG.el('div', { class: 'wlab' }, 'An obair an-diugh'), SG.el('div', { class: 'wtask' }, A.prompt)) : null,
+          musts.length ? SG.el('div', {}, SG.el('div', { class: 'wlab' }, 'Na feumaidh tu · ', countMusts), checks) : null,
+          (A.chips || []).length ? SG.el('div', {}, SG.el('div', { class: 'wlab' }, 'Faclan-sreatha'), chips) : null,
+          SG.el('div', { class: 'fsnote' }, SG.el('span', { class: 'fsic' }, '⛶'),
+            SG.el('span', {}, 'Sgrìn shlàn. Chan obraich lethbhreac is pasgadh. Chì an tidsear ma dh’fhàgas tu an duilleag.'))),
         SG.el('div', { class: 'main' },
           earlier,
           SG.el('div', { class: 'page' },
+            SG.el('div', { class: 'tlab' }, 'Tiotal (ma thogras tu)'),
             titleIn,
             SG.el('div', { class: 'edwrap' }, mirror, ta),
-            lockMsg),
-          SG.el('div', { class: 'bar' },
-            SG.el('div', { class: 'accents' }, shiftBtn,
-              ...accents.map((c) => SG.el('button', { class: 'acc', 'data-c': c, onmousedown: (e) => { e.preventDefault(); insertAtCaret(c); } }, c))),
-            SG.el('div', { class: 'status' }, savedEl, countEl))),
-        SG.el('aside', { class: 'side' },
-          SG.el('div', { class: 'timer' }, svg, ringTime, ringLabel),
-          A.prompt ? SG.el('div', { class: 'card' }, SG.el('h4', {}, 'Do chuspair'), SG.el('p', {}, A.prompt)) : null,
-          SG.el('div', { class: 'card' }, SG.el('h4', {}, 'Feumaidh tu…'), checks),
-          (A.chips || []).length ? SG.el('div', { class: 'card' }, SG.el('h4', {}, 'Faclan-sreatha'), chips) : null,
-          SG.el('p', { class: 'fsnote' }, 'Sgrìn shlàn. Chan obraich lethbhreac is pasgadh. Chì an tidsear ma dh’fhàgas tu an duilleag.'))),
+            lockMsg,
+            SG.el('div', { class: 'bar' },
+              SG.el('div', { class: 'accents' },
+                ...accents.map((c) => SG.el('button', { class: 'acc', 'data-c': c, onmousedown: (e) => { e.preventDefault(); insertAtCaret(c); } }, c)),
+                shiftBtn),
+              SG.el('div', { class: 'status' }, savedEl, countEl))))),
       pauseOv
     );
 
@@ -288,7 +302,7 @@ const Write = (() => {
     ta.value = text;
     titleIn.value = title;
     lastText = text;
-    countEl.textContent = wordCount(text) + ' facal';
+    countEl.textContent = wordCount(text) + ' faclan';
     paint();
     startSpell();
     setInterval(flush, 2000);
@@ -313,7 +327,7 @@ const Write = (() => {
         SG.autoHeight();
         if (deltas.length || Watch.events.length) flush(true);
       }
-      if (savedEl && !dirty) { savedEl.textContent = 'Air a shàbhaladh ✓'; savedEl.classList.add('ok'); }
+      if (savedEl && !dirty) { savedEl.textContent = '✓ Air a shàbhaladh'; savedEl.classList.add('ok'); }
       pauseOv.style.display = args.paused ? 'flex' : 'none';
       ta.disabled = !!args.paused;
       if (args.locked && !locked) lock(false);
