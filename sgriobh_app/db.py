@@ -34,16 +34,28 @@ def pool():
         max_size=6,
         kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
         configure=configure,
-        check=ConnectionPool.check_connection,
+        max_idle=240,  # drop idle connections before the pooler does
         open=True,
     )
 
 
 def q(sql: str, params: Any = None) -> list[dict]:
-    """Run SQL and return all rows (empty list for statements without rows)."""
-    with pool().connection() as conn:
-        cur = conn.execute(sql, params)
-        return cur.fetchall() if cur.description else []
+    """Run SQL and return all rows (empty list for statements without rows).
+
+    The app runs in the USA and the database is in London, so every call is a
+    trip across the Atlantic: no per-checkout health check, and one retry if a
+    pooled connection turns out to be dead."""
+    import psycopg
+
+    for attempt in (1, 2):
+        try:
+            with pool().connection() as conn:
+                cur = conn.execute(sql, params)
+                return cur.fetchall() if cur.description else []
+        except psycopg.OperationalError:
+            if attempt == 2:
+                raise
+    return []
 
 
 def one(sql: str, params: Any = None) -> Optional[dict]:

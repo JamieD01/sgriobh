@@ -178,6 +178,12 @@ def story_so_far(piece_id: str) -> str:
     return "\n\n".join(reversed(parts))
 
 
+def piece_with_end(lesson_id: str, pupil_id: str) -> Optional[dict]:
+    """The pupil's piece plus its end time and the server's clock, in one trip."""
+    return one(f"""select p.*, {END_SQL} as ends, now() as db_now from pieces p join lessons l on l.id = p.lesson_id
+                    where p.lesson_id = %s and p.pupil_id = %s""", (lesson_id, pupil_id))
+
+
 def end_time(piece_id: str) -> Optional[datetime]:
     r = one(f"select {END_SQL} as e from pieces p join lessons l on l.id = p.lesson_id where p.id = %s", (piece_id,))
     return r["e"] if r else None

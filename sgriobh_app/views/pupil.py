@@ -33,6 +33,23 @@ def fresh(v, key: str) -> bool:
     return True
 
 
+@st.cache_data(ttl=20, show_spinner=False)
+def class_settings(class_id: str) -> dict:
+    return L.settings(one("select settings from classes where id = %s", (class_id,)))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def class_words(class_id: str) -> list[str]:
+    return [r["w"] for r in q("""select word as w from custom_words where class_id = %s
+                                 union select first_name from pupils where class_id = %s""", (class_id, class_id))]
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def prompt_text(prompt_id: str) -> str | None:
+    r = one("select text from prompts where id = %s", (prompt_id,))
+    return r["text"] if r else None
+
+
 def page(html: str) -> None:
     st.markdown(f'<div class="sg-page">{html}</div>', unsafe_allow_html=True)
 
@@ -161,7 +178,7 @@ def watch_only(piece_id, release=False):
 def waiting(lesson: dict, piece: dict | None, msg: str) -> None:
     done, total = L.stage_progress(lesson)
     dots = "".join(f'<span class="dot{" on" if i < done else ""}"></span>' for i in range(total))
-    s = L.settings(one("select settings from classes where id = %s", (lesson["class_id"],)))
+    s = class_settings(lesson["class_id"])
     rules = s["rule_reminders"]
     rule = rules[(pd.Timestamp.now().minute // 2) % len(rules)] if rules else ""
     page(f"""<h2>Fuirich mionaid</h2><p>{msg}</p>
@@ -228,7 +245,7 @@ def choose_screen(lesson: dict, piece: dict | None) -> None:
             ss.changing = True
             st.rerun()
         return
-    s = L.settings(one("select settings from classes where id = %s", (lesson["class_id"],)))
+    s = class_settings(lesson["class_id"])
     st.markdown('<div class="sg-page"><h2>Dè a sgrìobhas tu an-diugh?</h2></div>', unsafe_allow_html=True)
     ps = L.prompts(lesson["id"])
     past = L.past_pieces(pupil["id"], lesson["id"])
@@ -259,20 +276,21 @@ def choose_screen(lesson: dict, piece: dict | None) -> None:
 
 # ---------- 3. Sgrìobh ----------
 def write_screen(lesson: dict, piece: dict) -> None:
-    cls = one("select settings from classes where id = %s", (lesson["class_id"],))
-    s = L.settings(cls)
-    prompt = one("select text from prompts where id = %s", (piece["prompt_id"],))["text"] if piece["prompt_id"] else None
+    s = class_settings(lesson["class_id"])
+    prompt = prompt_text(piece["prompt_id"]) if piece["prompt_id"] else None
     earlier = None
     if piece["continued_from"]:
-        earlier = {"title": piece["title"] or "", "text": L.story_so_far(piece["continued_from"])}
-    end = L.end_time(piece["id"])
-    words = [r["word"] for r in q("select word from custom_words where class_id = %s", (lesson["class_id"],))]
-    words += [r["first_name"] for r in q("select first_name from pupils where class_id = %s", (lesson["class_id"],))]
+        ek = "earlier_" + piece["id"]
+        if ek not in ss:
+            ss[ek] = {"title": piece["title"] or "", "text": L.story_so_far(piece["continued_from"])}
+        earlier = ss[ek]
+    end = piece.get("ends") or L.end_time(piece["id"])
+    words = class_words(lesson["class_id"])
     key = f"write_{piece['id']}"
     v = editor(
         "write", key=key,
         piece_id=piece["id"], text=piece["draft_text"], title=piece["title"] or piece["own_title"] or "",
-        saved_at_ms=ms(piece["draft_saved_at"]), end_ms=ms(end), now_ms=ms(L.now()),
+        saved_at_ms=ms(piece["draft_saved_at"]), end_ms=ms(end), now_ms=ms(piece.get("db_now") or L.now()),
         duration_ms=(lesson["duration_s"] + piece["extra_time_s"]) * 1000,
         paused=lesson["paused"], locked=piece["locked_at"] is not None,
         spellcheck=lesson["spellcheck_on"], custom_words=words,
@@ -350,7 +368,7 @@ def correct_screen(lesson: dict, piece: dict) -> None:
 STEP = {"choosing": 0, "writing": 0, "locked": 0, "proofreading": 1, "correcting": 2, "ended": 2}
 
 
-@st.fragment(run_every=2)
+@st.fragment(run_every=3)
 def main() -> None:
     lesson = L.active_lesson(pupil["class_id"])
     if lesson is None:
@@ -363,10 +381,13 @@ def main() -> None:
             header(0, None)
             page("<h2>Halò!</h2><p>Chan eil leasan sgrìobhaidh a’ dol an-dràsta.</p>")
         return
-    if lesson["stage"] == "writing":
-        L.lock_due(lesson["id"])
-        lesson = L.get_lesson(lesson["id"])
-    piece = L.piece_for(lesson["id"], pupil["id"])
+    piece = L.piece_with_end(lesson["id"], pupil["id"])
+    # Lock on time: only when this pupil's own time is up (the teacher's page locks the rest).
+    if lesson["stage"] == "writing" and piece and piece["locked_at"] is None and not lesson["paused"] \
+            and piece["ends"] is not None and piece["ends"] <= piece["db_now"]:
+        if L.lock_due(lesson["id"]):
+            lesson = L.get_lesson(lesson["id"])
+            piece = L.piece_with_end(lesson["id"], pupil["id"])
     stage = lesson["stage"]
     sig = (lesson["id"], stage, bool(piece), piece and piece["locked_at"] is not None, piece and piece["submitted_at"] is not None)
     if ss.get("sig") not in (None, sig):
@@ -381,7 +402,8 @@ def main() -> None:
         choose_screen(lesson, piece)
     elif stage in ("writing", "locked"):
         if stage == "writing" and piece is None:
-            piece = L.ensure_piece(lesson, pupil["id"])
+            L.ensure_piece(lesson, pupil["id"])
+            piece = L.piece_with_end(lesson["id"], pupil["id"])
         recently = piece and piece["locked_at"] and (L.now() - piece["locked_at"]).total_seconds() < 8
         if piece and (piece["locked_at"] is None or recently):
             write_screen(lesson, piece)
