@@ -4,7 +4,6 @@ const Login = (() => {
   let root = null;
   let who = null; // selected pupil
   let pin = '';
-  let first = null; // first entry when setting a new PIN
   let err = '';
   let lastNonce = null;
   let busy = false;
@@ -14,7 +13,7 @@ const Login = (() => {
       SG.el('h1', { class: 'sg-h lg-big' }, 'Halò!', SG.el('br'), SG.el('span', { class: 'y' }, 'Cò thusa?')),
       SG.el('p', { class: 'lg-p' }, A.step === 'code'
         ? 'Cuir a-steach còd a’ chlas agad. Aon turas a-mhàin: cuimhnichidh an Chromebook seo ort.'
-        : 'Tagh d’ ainm agus dèan PIN dìomhair. Aon turas a-mhàin: cuimhnichidh an Chromebook seo ort.'),
+        : 'Tagh d’ ainm agus cuir a-steach do PIN. Aon turas a-mhàin: cuimhnichidh an Chromebook seo ort.'),
       SG.el('div', { class: 'lg-avs' }, ...(A.avatars || []).map((s) => SG.avatar(s, 56))),
       SG.el('p', { class: 'lg-small' }, 'Gach leasan, gheibh thu ainm beathaich ùr dìomhair.', SG.el('br'), 'Chan fhios do dhuine cò thu.'));
   }
@@ -32,28 +31,29 @@ const Login = (() => {
   }
 
   function press(k) {
-    if (!who || busy) return;
+    if (!who || busy || who.needs_set) return;
     if (k === '⌫') pin = pin.slice(0, -1);
-    else if (k === '✓') {
-      if (pin.length < 4) return;
-      if (who.needs_set && first === null) { first = pin; pin = ''; err = ''; }
-      else if (who.needs_set) {
-        if (pin !== first) { err = 'Cha robh iad an aon rud. Feuch a-rithist.'; first = null; pin = ''; }
-        else { busy = true; SG.send({ kind: 'set', pupil_id: who.id, pin }); }
-      } else { busy = true; SG.send({ kind: 'check', pupil_id: who.id, pin }); }
-    } else if (pin.length < 4) pin += k;
+    else if (/^[0-9]$/.test(k) && pin.length < 4) pin += k;
+    else return;
+    err = '';
     draw();
+    // Four digits: check straight away (no ✓ button).
+    if (pin.length === 4) {
+      busy = true;
+      setTimeout(() => SG.send({ kind: 'check', pupil_id: who.id, pin }), 150);
+    }
   }
 
   function namesCard() {
     const tiles = SG.el('div', { class: 'lg-tiles' }, ...(A.pupils || []).map((p) =>
-      SG.el('button', { class: 'sg-btn ' + (who && who.id === p.id ? 'y' : 'w'), onclick: () => { who = p; pin = ''; first = null; err = ''; draw(); } }, p.name)));
-    const lab = !who ? '2 · Do PIN dìomhair'
-      : who.needs_set ? (first === null ? '2 · Dèan PIN dìomhair ùr' : '2 · Cuir a-steach e a-rithist') : '2 · Do PIN dìomhair';
+      SG.el('button', { class: 'sg-btn ' + (who && who.id === p.id ? 'y' : 'w'), onclick: () => { if (busy) return; who = p; pin = ''; err = ''; draw(); } }, p.name)));
+    const lab = '2 · Do PIN dìomhair';
+    const noPin = who && who.needs_set;
     const dots = SG.el('div', { class: 'lg-dots' }, ...[0, 1, 2, 3].map((i) => SG.el('i', { class: i < pin.length ? 'on' : '' })));
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'];
-    const pad = SG.el('div', { class: 'lg-pad' + (who ? '' : ' off') }, ...keys.map((k) =>
-      SG.el('button', { class: 'sg-btn w', onclick: () => press(k), 'aria-label': k === '⌫' ? 'Sguab às' : k === '✓' ? 'Deiseil' : k }, k)));
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
+    const pad = SG.el('div', { class: 'lg-pad' + (who && !noPin && !busy ? '' : ' off') }, ...keys.map((k) => k === ''
+      ? SG.el('span')
+      : SG.el('button', { class: 'sg-btn w', onclick: () => press(k), 'aria-label': k === '⌫' ? 'Sguab às' : k }, k)));
     return SG.el('div', { class: 'sg-card lg-card' },
       SG.el('div', { class: 'lg-lab' }, '1 · Tagh d’ ainm'),
       tiles,
@@ -61,7 +61,8 @@ const Login = (() => {
         SG.el('div', {},
           SG.el('div', { class: 'lg-lab' }, lab),
           dots,
-          err ? SG.el('div', { class: 'lg-err' }, err) : null,
+          noPin ? SG.el('div', { class: 'lg-err' }, 'Chan eil PIN agad fhathast. Faighnich dhan tidsear.')
+            : err ? SG.el('div', { class: 'lg-err' }, err) : null,
           SG.el('p', { class: 'lg-hint' }, 'Na innis do dhuine e. Dhìochuimhnich thu? Faighnich dhan tidsear.')),
         pad));
   }
@@ -79,7 +80,6 @@ const Login = (() => {
     if (!A || A.step !== 'names') return;
     if (/^[0-9]$/.test(e.key)) press(e.key);
     else if (e.key === 'Backspace') press('⌫');
-    else if (e.key === 'Enter') press('✓');
   });
 
   return {
@@ -92,9 +92,9 @@ const Login = (() => {
         busy = false;
         err = args.error || '';
         pin = '';
-        if (args.error && who && who.needs_set) first = null;
       }
-      if (stepChanged) { who = null; pin = ''; first = null; }
+      if (stepChanged) { who = null; pin = ''; }
+      if (who) who = (A.pupils || []).find((p) => p.id === who.id) || null;
       draw();
       SG.autoHeight();
     },

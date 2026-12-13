@@ -1,4 +1,4 @@
-"""Pupil login: class code → name → 4-digit PIN, then a long-lived device token.
+"""Pupil login: class code → name → 4-digit PIN (set by the teacher), then a long-lived device token.
 Only hashes of PINs and tokens are stored."""
 from __future__ import annotations
 
@@ -44,8 +44,17 @@ def class_pupils(class_id: str) -> list[dict]:
 
 
 def set_pin(pupil_id: str, pin: str) -> None:
+    """Teacher sets a pupil's PIN. Devices signed in with the old PIN are forgotten."""
     h = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
     q("update pupils set pin_hash = %s, pin_reset_required = false where id = %s", (h, pupil_id))
+    q("delete from devices where pupil_id = %s", (pupil_id,))
+
+
+def random_pin() -> str:
+    while True:
+        pin = f"{secrets.randbelow(10000):04d}"
+        if len(set(pin)) > 1 and pin not in ("1234", "4321", "0123"):
+            return pin
 
 
 def check_pin(pupil: dict, pin: str) -> bool:

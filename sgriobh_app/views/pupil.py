@@ -79,7 +79,7 @@ def login() -> None:
     pupils = []
     if cls:
         pupils = [{"id": r["id"], "name": r["first_name"], "needs_set": bool(r["needs"])} for r in q(
-            """select id, first_name, (pin_hash is null or pin_reset_required) as needs from pupils
+            """select id, first_name, (pin_hash is null) as needs from pupils
                where class_id = %s and active order by first_name""", (cls["id"],))]
     avs = [style.avatar_svg(n) for n in ("Ròn", "Dòbhran", "Feòrag")]
     v = editor("login", key="login", step="names" if cls else "code", class_name=cls["class_code"] if cls else None,
@@ -96,18 +96,12 @@ def login() -> None:
             err = "Cha do lorg sinn an còd sin."
     elif kind == "reset":
         ss.login_class = None
-    elif kind in ("set", "check"):
+    elif kind == "check":
         p = one("select * from pupils where id = %s and class_id = %s", (v.get("pupil_id"), ss.get("login_class")))
         pin = str(v.get("pin", ""))
-        if not p or len(pin) != 4 or not pin.isdigit():
-            err = "Feuch a-rithist."
-        elif kind == "set" and (p["pin_hash"] is None or p["pin_reset_required"]):
-            auth.set_pin(p["id"], pin)
+        if p and len(pin) == 4 and pin.isdigit() and auth.check_pin(p, pin):
             return finish_login(p)
-        elif kind == "check" and auth.check_pin(p, pin):
-            return finish_login(p)
-        else:
-            err = "Chan eil am PIN ceart."
+        err = "Chan eil am PIN ceart. Feuch a-rithist."
     ss.login_err = err
     ss.login_nonce = ss.get("login_nonce", 0) + 1
     st.rerun()

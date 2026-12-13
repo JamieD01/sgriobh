@@ -24,7 +24,7 @@ All milestones M0–M8 are built and were run end to end on a local test server 
 the real London database, with the TEST class (code `TEST01`).
 
 Tested and working:
-- First login (class code → name → PIN set twice), device remembered after reload; teacher remembered too
+- Login: class code → name → PIN set by the teacher (Sgoilearan tab), checked as soon as the 4th digit is entered; device remembered after reload; teacher remembered too
 - Choose screen (prompts, own title, continue a story), waiting dots
 - Write: Gaelic spell check (all six words from brief section 7 give the right first suggestion),
   accent buttons, autosave every 2 s, word count, paste blocked + logged, burst flag, typing replay

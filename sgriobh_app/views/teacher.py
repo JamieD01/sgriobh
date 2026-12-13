@@ -864,16 +864,43 @@ with tabs[4]:
 
         c1, c2 = st.columns(2)
         with c1:
-            st.subheader("Sgoilearan")
+            st.subheader("Sgoilearan agus PINs")
+            st.caption("Cuir PIN 4 àireamhan airson gach sgoilear agus innis dhaibh e. Chan fhaic thu PIN a-rithist às dèidh "
+                       "a shàbhaladh: sgrìobh sìos e, no cuir fear ùr.")
             ps = q("select * from pupils where class_id = %s order by first_name", (cls_id,))
             for p in ps:
-                a, b, c = st.columns([3, 2, 2])
-                a.write(p["first_name"] + ("" if p["active"] else " (falaichte)"))
-                if b.button("Ath-shuidhich PIN", key="rp" + p["id"]):
-                    auth.reset_pin(p["id"])
-                    st.toast(f"Taghaidh {p['first_name']} PIN ùr an ath thuras.")
-                if c.button("Falaich" if p["active"] else "Seall", key="ac" + p["id"]):
+                a_, b_, c_, d_ = st.columns([2.2, 1.6, 1.3, 1.2], vertical_alignment="center")
+                a_.markdown(f"**{esc(p['first_name'])}**" + ("" if p["active"] else " (falaichte)") +
+                            ("<br><span class='small'>✓ PIN ann</span>" if p["pin_hash"] else "<br><span class='small' style='color:#b23a2b'>gun PIN</span>"),
+                            unsafe_allow_html=True)
+                newpin = b_.text_input("PIN ùr", key="pin" + p["id"], max_chars=4, placeholder="PIN ùr", label_visibility="collapsed")
+                if c_.button("Sàbhail PIN", key="sp" + p["id"]):
+                    if len(newpin) == 4 and newpin.isdigit():
+                        auth.set_pin(p["id"], newpin)
+                        ss.shown_pins = {**ss.get("shown_pins", {}), p["first_name"]: newpin}
+                        del ss["pin" + p["id"]]
+                        st.rerun()
+                    else:
+                        st.toast("Feumaidh am PIN a bhith 4 àireamhan.")
+                if d_.button("Falaich" if p["active"] else "Seall", key="ac" + p["id"]):
                     q("update pupils set active = not active where id = %s", (p["id"],))
+                    st.rerun()
+            if st.button("🎲 PIN air thuaiteamas do gach sgoilear gun PIN", key="randpins"):
+                made = {}
+                for p in ps:
+                    if not p["pin_hash"]:
+                        pin = auth.random_pin()
+                        auth.set_pin(p["id"], pin)
+                        made[p["first_name"]] = pin
+                ss.shown_pins = {**ss.get("shown_pins", {}), **made}
+                st.rerun()
+            if ss.get("shown_pins"):
+                st.success("PINs ùra: sgrìobh sìos iad an-dràsta (cha nochd iad a-rithist).")
+                st.markdown("<table class='tt'><tr><th>Sgoilear</th><th>PIN</th></tr>" + "".join(
+                    f"<tr><td>{esc(n)}</td><td style='font:700 20px Fredoka;letter-spacing:3px'>{pin}</td></tr>"
+                    for n, pin in sorted(ss.shown_pins.items())) + "</table>", unsafe_allow_html=True)
+                if st.button("Tha mi air an sgrìobhadh sìos", key="hidepins"):
+                    ss.shown_pins = {}
                     st.rerun()
             with st.form("addpupil"):
                 nn = st.text_input("Ainm ùr (ciad ainm a-mhàin)")
