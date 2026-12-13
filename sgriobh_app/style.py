@@ -27,8 +27,11 @@ def pupil_shell() -> None:
   .sg-who .anon { color: #F6C945; font-weight: 700; }
   .av { display: inline-flex; width: 26px; height: 26px; border-radius: 999px; color: #fff; font-weight: 700;
         align-items: center; justify-content: center; font-size: 13px; vertical-align: middle; }
-  .stButton > button { background: #F6C945; color: #1d2b2a; border: 0; font-weight: 700; border-radius: 10px; font-size: 18px; }
-  .stButton > button:hover { background: #ffd95e; color: #1d2b2a; }
+  .stButton > button, [data-testid="stFormSubmitButton"] > button, .stDownloadButton > button {
+    background: #F6C945; color: #1d2b2a; border: 0; font-weight: 700; border-radius: 10px; font-size: 18px; }
+  .stButton > button:hover, [data-testid="stFormSubmitButton"] > button:hover { background: #ffd95e; color: #1d2b2a; }
+  [data-testid="stAppViewContainer"] button p, [data-testid="stAppViewContainer"] button div { color: #1d2b2a !important; }
+  [data-testid="stAppViewContainer"] input, [data-testid="stAppViewContainer"] textarea { color: #1d2b2a; }
   [data-testid="stVerticalBlockBorderWrapper"] { background: #fff; border-radius: 14px; }
   [data-testid="stVerticalBlockBorderWrapper"] p, [data-testid="stVerticalBlockBorderWrapper"] label { color: #1d2b2a !important; font-size: 18px; }
   .pin { display: flex; gap: 14px; justify-content: center; margin: 10px 0 16px; }
