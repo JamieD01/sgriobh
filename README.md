@@ -12,6 +12,14 @@ Full brief: `docs/BUILD-HANDOFF.md`. Mock-ups: `docs/Sgriobh-mockups.pdf`.
 
 ## Status (13 Dec 2026)
 
+**Live:** pupils at <https://sgriobh.streamlit.app>, teacher at <https://sgriobh.streamlit.app/tidsear>.
+The repo is public (Streamlit Cloud could not see it while private); no secrets or pupil names are in it.
+Every screen now follows the mock-ups (`docs/Sgriobh-mockups.pdf`).
+
+Speed note: the app runs in the USA and the database is in London, so each database call crosses
+the Atlantic. The pupil page refreshes every 3 s with one or two queries; keep it that way
+(an earlier version made ~10 calls per refresh and the writing box never appeared).
+
 All milestones M0–M8 are built and were run end to end on a local test server against
 the real London database, with the TEST class (code `TEST01`).
 
@@ -47,9 +55,9 @@ refuses fullscreen), trackpad drag-highlighting, school network access to `*.str
 
 ## Going live
 
-1. Streamlit Cloud → Create app → repo `JamieD01/sgriobh`, branch `main`, file `streamlit_app.py`,
-   Advanced settings → Python 3.12, paste the secrets.
-2. Settings tab → Clas ùr: real class name, a class code, the pupils' first names.
+1. Done: Streamlit Cloud app `sgriobh` (repo `JamieD01/sgriobh`, `main`, Python 3.12, secrets pasted).
+   Change the teacher password in the app's Settings → Secrets.
+2. Sgoilearan tab → Clas ùr: real class name, a class code, the pupils' first names.
 3. Optional: delete the TEST class rows when finished testing.
 
 ## For developers
