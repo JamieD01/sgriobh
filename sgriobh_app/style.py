@@ -13,6 +13,8 @@ def pupil_shell() -> None:
 <style>
   [data-testid="stAppViewContainer"] { background: #0F4C4A; }
   [data-testid="stHeader"] { background: transparent; }
+  [data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }
+  [data-testid="stStatusWidget"] { visibility: hidden; }
   [data-testid="stMainBlockContainer"], .block-container { max-width: 1180px; padding-top: 1.2rem; }
   [data-testid="stAppViewContainer"] h1, [data-testid="stAppViewContainer"] h2,
   [data-testid="stAppViewContainer"] h3, [data-testid="stAppViewContainer"] label,

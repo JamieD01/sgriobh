@@ -20,6 +20,7 @@ ss = st.session_state
 st.markdown(
     """<style>
   [data-testid="stHeader"] { background: #1d2b2a; }
+  [data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }
   .tk-head { background: #1d2b2a; color: #fff; padding: 10px 16px; border-radius: 10px; margin-bottom: 10px;
              display: flex; justify-content: space-between; align-items: center; }
   .tk-head b { font-size: 20px; }
